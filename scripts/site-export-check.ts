@@ -438,7 +438,18 @@ check(
           name: '角色',
           aliases: [],
           components: [
-            { id: 'radar', enabled: true, params: { dimensions: ['力量', '敏捷', '智力'], scale: 10 } },
+            {
+              id: 'radar',
+              enabled: true,
+              params: {
+                dimensions: [
+                  { field: '力量', label: '物理' },
+                  { field: '敏捷' },
+                  { field: '智力' },
+                ],
+                scale: 10,
+              },
+            },
             { id: 'body', enabled: true },
           ],
         },
@@ -447,7 +458,8 @@ check(
     },
   )
   check('雷达图输出 SVG', radarHtml.includes('class="radar-svg"'))
-  check('雷达图轴标签可见', radarHtml.includes('力量') && radarHtml.includes('智力'))
+  check('雷达图轴标签可见', radarHtml.includes('物理') && radarHtml.includes('智力'))
+  check('雷达图轴名可用维度 label 覆盖', !radarHtml.includes('>力量<'))
   check('雷达图越界就地提示', radarHtml.includes('超出 0–10'))
 }
 

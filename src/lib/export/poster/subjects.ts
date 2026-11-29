@@ -16,7 +16,7 @@ import { findTemplateByName, getTemplates, loadTemplates } from '@/lib/templates
 import { getCategories, loadCategories } from '@/lib/categories/store'
 import { getFieldConfig } from '@/lib/fields/store'
 import { getInfoGroups, infoFieldLabelOf, loadInfoGroups } from '@/lib/templates/info-groups'
-import { parseRadarValue, radarDimensionsOf, radarScaleOf } from '@/lib/radar'
+import { parseRadarValue, radarDimensionLabel, radarDimensionsOf, radarScaleOf } from '@/lib/radar'
 import type { PosterData, PosterField, PosterRadar, PosterRelation } from './types'
 import { isCodexEntry } from '@/lib/entry-kinds'
 
@@ -127,10 +127,10 @@ function radarOf(
   if (dimensions.length < 3) return undefined
   return {
     max: radarScaleOf(component),
-    points: dimensions.map((key) => {
-      const raw = values?.[key] ?? ''
-      return { label: labels[key]?.trim() || key, value: parseRadarValue(raw) }
-    }),
+    points: dimensions.map((spec) => ({
+      label: radarDimensionLabel(spec, labels[spec.field]),
+      value: parseRadarValue(values?.[spec.field] ?? ''),
+    })),
   }
 }
 

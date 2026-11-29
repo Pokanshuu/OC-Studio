@@ -14,7 +14,7 @@ import { TagsSection } from '@/components/shared/TagsSection'
 import { TemplateRenderer } from '@/components/shared/TemplateRenderer'
 import { useTemplates } from '@/lib/templates/store'
 import { componentLabel, componentParam } from '@/lib/templates/params'
-import { radarDimensionsOf } from '@/lib/radar'
+import { radarDimensionLabel, radarDimensionsOf } from '@/lib/radar'
 import { useFieldConfig } from '@/lib/fields'
 import { useSettingsTrigger } from '@/components/layout/SettingsTriggerContext'
 import { TITLE_INPUT } from '@/lib/ui-tokens'
@@ -81,9 +81,13 @@ export function CharacterFrontmatter({
 
   // 雷达图：维度 / 刻度 / 默认视图都来自模板参数；值直接读写角色的数字自建字段
   const radarComponent = template?.components.find((component) => component.id === 'radar')
-  const radarDimensions = radarDimensionsOf(radarComponent).map((key) => {
-    const field = fieldConfig.character.find((item) => item.key === key)
-    return { key, label: field?.label ?? key, raw: form.custom[key] ?? '' }
+  const radarDimensions = radarDimensionsOf(radarComponent).map((spec) => {
+    const field = fieldConfig.character.find((item) => item.key === spec.field)
+    return {
+      key: spec.field,
+      label: radarDimensionLabel(spec, field?.label),
+      raw: form.custom[spec.field] ?? '',
+    }
   })
   const radarScale = Number(componentParam(radarComponent, 'scale', 10))
   const radarSection = (

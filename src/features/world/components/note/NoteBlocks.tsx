@@ -26,7 +26,7 @@ import type {
   RelationTargetKind,
 } from '@/components/shared/relations/types'
 import { AvatarBlock, GalleryBlock, ImageBlock, RadarBlock, SummaryBlock } from '@/components/shared/template-blocks'
-import { radarDimensionsOf } from '@/lib/radar'
+import { radarDimensionLabel, radarDimensionsOf } from '@/lib/radar'
 import { useSettingsTrigger } from '@/components/layout/SettingsTriggerContext'
 import { updateEntry } from '../../services'
 import type { WorldFormData } from '../../types'
@@ -233,10 +233,10 @@ export function NoteRadarBlock({
   fieldLabels?: Record<string, string>
 }) {
   const { openSettings } = useSettingsTrigger()
-  const dimensions = radarDimensionsOf(component).map((key) => ({
-    key,
-    label: fieldLabels?.[key]?.trim() || key,
-    raw: custom[key] ?? '',
+  const dimensions = radarDimensionsOf(component).map((spec) => ({
+    key: spec.field,
+    label: radarDimensionLabel(spec, fieldLabels?.[spec.field]),
+    raw: custom[spec.field] ?? '',
   }))
 
   const scale = Number(componentParam(component, 'scale', 10))

@@ -8,14 +8,20 @@
  */
 import { isNoteTemplate } from './note'
 import { templateHostOf } from './support'
-import type { TemplateComponent, TemplateComponentId, TemplateDoc } from './types'
+import type {
+  RadarDimensionSpec,
+  TemplateComponent,
+  TemplateComponentId,
+  TemplateDoc,
+  TemplateParamValue,
+} from './types'
+
+export type { TemplateParamValue } from './types'
 
 export interface TemplateParamOption {
   value: string | number | boolean
   label: string
 }
-
-export type TemplateParamValue = string | number | boolean | string[]
 
 export interface TemplateParamDef {
   key: string
@@ -24,9 +30,10 @@ export interface TemplateParamDef {
    * `choice` = 行内分段按钮；
    * `group` = 选中的基本信息组件 id（值域是用户数据，不在这里枚举）；
    * `fields` = 字符串数组（旧的内联字段表，只读兼容）；
+   * `dimensions` = 雷达图维度（`{ field, label? }[]`，字段 + 轴名 + 顺序）；
    * `text` = 自由文本（正文预设的 Markdown。编辑器是独立配置面，不进编排行）
    */
-  kind: 'choice' | 'group' | 'fields' | 'text'
+  kind: 'choice' | 'group' | 'fields' | 'dimensions' | 'text'
   /** 没写 / 写坏时的默认值（渲染器必须按同一个默认值走） */
   fallback: TemplateParamValue
   /** `choice` 的可选值；`fields` 为空 */
@@ -154,11 +161,11 @@ export const TEMPLATE_PARAM_SCHEMA: Partial<Record<TemplateComponentId, Template
       options: [5, 10, 100].map((value) => ({ value, label: `0–${value}` })),
     },
     {
-      // 有序的字段键数组：顺序就是雷达图的轴顺序。值来自实体已有的数字自建字段，
-      // 不再存一份图表专用值（见 `docs/todo.md` 的 P1 雷达图）。
+      // 有序维度：`{ field, label? }`。`field` 绑实体已有的数字自建字段，
+      // `label` 是这张图里的轴名（空 = 用字段显示名）；值仍不另存。
       key: 'dimensions',
       label: '维度',
-      kind: 'fields',
+      kind: 'dimensions',
       fallback: [],
       options: [],
     },
@@ -297,6 +304,11 @@ export function componentParam(component: TemplateComponent | undefined, key: st
 export function componentParam(
   component: TemplateComponent | undefined,
   key: string,
+  fallback: RadarDimensionSpec[],
+): RadarDimensionSpec[]
+export function componentParam(
+  component: TemplateComponent | undefined,
+  key: string,
   fallback: TemplateParamValue,
 ): TemplateParamValue {
   const value = component?.params?.[key]
@@ -332,6 +344,44 @@ export function validateTemplateParams(doc: TemplateDoc): string[] {
             : typeof value === 'string'
         if (!valid) {
           errors.push(`「${doc.name}」的「${component.id}.${key}」必须是字段名数组`)
+        }
+        continue
+      }
+      if (def.kind === 'dimensions') {
+        // 旧模板还可能有逗号串；读取侧会归一化，这里也放行
+        const list: unknown = typeof value === 'string' ? value.split(/[,，、]/) : value
+        if (!Array.isArray(list)) {
+          errors.push(`「${doc.name}」的「${component.id}.${key}」必须是维度数组`)
+          continue
+        }
+        const seen = new Set<string>()
+        for (const item of list) {
+          const record =
+            typeof item === 'object' && item !== null
+              ? (item as { field?: unknown; label?: unknown })
+              : null
+          const field =
+            typeof item === 'string'
+              ? item.trim()
+              : typeof record?.field === 'string'
+                ? record.field.trim()
+                : ''
+          const label = typeof record?.label === 'string' ? record.label.trim() : ''
+          if (field === '') {
+            errors.push(`「${doc.name}」的「${component.id}.${key}」里有空字段`)
+            continue
+          }
+          if (seen.has(field)) {
+            errors.push(`「${doc.name}」的「${component.id}.${key}」重复字段：${field}`)
+            continue
+          }
+          seen.add(field)
+          if (label.length > 24) {
+            errors.push(`「${doc.name}」的「${component.id}.${key}.${field}」轴名太长`)
+          }
+        }
+        if (list.length > 8) {
+          errors.push(`「${doc.name}」的「${component.id}.${key}」最多 8 个维度`)
         }
         continue
       }

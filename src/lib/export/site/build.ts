@@ -11,6 +11,7 @@ import type { TemplateComponentId, TemplateDoc } from '@/lib/templates/types'
 import type { FieldConfig } from '@/lib/fields/types'
 import {
   parseRadarValue,
+  radarDimensionLabel,
   radarDimensionsOf,
   radarScaleOf,
   radarSvgMarkup,
@@ -256,9 +257,14 @@ export function buildSite(input: SiteData, options: BuildOptions): string {
     const dimensions = radarDimensionsOf(component)
     if (dimensions.length < 3) return ''
     const max = radarScaleOf(component)
-    const points = dimensions.map((key) => {
-      const raw = values?.[key] ?? ''
-      return { key, label: labels?.[key]?.trim() || key, raw, value: parseRadarValue(raw) }
+    const points = dimensions.map((spec) => {
+      const raw = values?.[spec.field] ?? ''
+      return {
+        key: spec.field,
+        label: radarDimensionLabel(spec, labels?.[spec.field]),
+        raw,
+        value: parseRadarValue(raw),
+      }
     })
     const missing = points.filter((point) => point.value === null).length
     const overflow = points.filter((point) => point.value !== null && point.value > max).length

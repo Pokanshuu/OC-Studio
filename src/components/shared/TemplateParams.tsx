@@ -9,7 +9,7 @@
  * 参数键 / 可选值 / 默认值来自 `lib/templates/params.ts`，这里只负责画。
  */
 import { useState } from 'react'
-import { ChevronDown, ChevronUp, Plus, SlidersHorizontal, X } from 'lucide-react'
+import { Plus, SlidersHorizontal, X } from 'lucide-react'
 import { useFieldConfig } from '@/lib/fields'
 import {
   INFO_FIELD_TYPE_LABELS,
@@ -19,7 +19,8 @@ import {
   useInfoGroups,
 } from '@/lib/templates/info-groups'
 import { templateHostOf } from '@/lib/templates/support'
-import { RADAR_MAX_DIMENSIONS, RADAR_MIN_DIMENSIONS, radarDimensionsOf } from '@/lib/radar'
+import { RADAR_MAX_DIMENSIONS, radarDimensionsOf } from '@/lib/radar'
+import { DragHandle, SortableList, moveId, useSortableItem } from '@/components/shared/list-dnd'
 import { toast } from 'sonner'
 import { templateParamsFor, type TemplateParamDef, type TemplateParamValue } from '@/lib/templates/params'
 import { createInfoGroup, selectableInfoGroups, type InfoGroup } from '@/lib/templates/info-groups'
@@ -30,7 +31,7 @@ import {
   type BodyGroup,
 } from '@/lib/templates/body-groups'
 import { bodyGroupIdOfTemplate } from '@/lib/templates/body-preset'
-import type { TemplateComponent, TemplateDoc } from '@/lib/templates/types'
+import type { RadarDimensionSpec, TemplateComponent, TemplateDoc } from '@/lib/templates/types'
 import { useSettingsTrigger } from '@/components/layout/SettingsTriggerContext'
 import { ADD_ACTION, CHIP, CHIP_ON, ICON_BTN, INPUT_LINE } from '@/lib/ui-tokens'
 
@@ -123,11 +124,86 @@ export function TemplateTextParamRow({
   )
 }
 
+interface RadarFieldOption {
+  key: string
+  label: string
+  numeric: boolean
+  hint?: string
+}
+
+/**
+ * 一行维度：拖拽手柄 + 字段名 + 轴名输入 + 移除。
+ *
+ * 拖拽手感与设置里的字段表 / 模板编排一致（`SortableList` + `useSortableItem`）。
+ * 轴名在失焦 / 回车时提交，不每敲一个字写一次模板文件。
+ */
+function RadarDimensionRow({
+  dimension,
+  field,
+  onChangeLabel,
+  onRemove,
+}: {
+  dimension: RadarDimensionSpec
+  field: RadarFieldOption | undefined
+  onChangeLabel: (label: string) => void
+  onRemove: () => void
+}) {
+  const { setNodeRef, style, attributes, listeners } = useSortableItem(dimension.field, false)
+  const fallback = field?.label ?? dimension.field
+  const [draft, setDraft] = useState(dimension.label ?? '')
+  const commit = (): void => {
+    const next = draft.trim()
+    if (next === (dimension.label ?? '')) return
+    onChangeLabel(next)
+  }
+
+  return (
+    <div ref={setNodeRef} style={style} className="row-rule flex items-center gap-1 py-1">
+      <DragHandle handleProps={{ attributes, listeners }} />
+      <span className="w-14 min-w-0 shrink-0 truncate text-micro text-ink-faint" title={fallback}>
+        {fallback}
+      </span>
+      <input
+        value={draft}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') event.currentTarget.blur()
+          if (event.key === 'Escape') {
+            setDraft(dimension.label ?? '')
+            event.currentTarget.blur()
+          }
+        }}
+        placeholder={fallback}
+        aria-label={`轴名称：${fallback}`}
+        className="h-6 min-w-0 flex-1 border-b border-line bg-transparent text-caption text-ink placeholder:text-ink-faint focus:border-line-hover focus:outline-none"
+      />
+      {field === undefined ? (
+        <span className="shrink-0 text-micro text-ink-faint">已不在</span>
+      ) : !field.numeric ? (
+        <span className="shrink-0 text-micro text-warning">非数字</span>
+      ) : null}
+      <button
+        type="button"
+        onClick={onRemove}
+        aria-label={`移除 ${fallback}`}
+        className={`${ICON_BTN} hover:text-error`}
+      >
+        <X size={13} strokeWidth={2} />
+      </button>
+    </div>
+  )
+}
+
 /**
  * 雷达图的维度选择（有序、最多 8 个）。
  *
- * 只列「数字自建字段」的候选：角色 / 事件的字段表里带 `key` 的自建字段，
- * 笔记宿主则是模板选中的基本信息组件里的字段。值本身仍存在实体原有的 `custom` 上。
+ * 候选只列**数字自建字段**：角色字段表里 `type: 'number'` 的自建字段，
+ * 笔记宿主则是基本信息组件里 `number` 类型的字段。已选中的文本字段仍会显示，
+ * 但标「非数字」——不静默删掉用户已有的配置。
+ *
+ * 维度是 `{ field, label? }`：`field` 绑实体字段，`label` 是这张图的轴名。
+ * 拖拽改顺序，不写死上下箭头。
  */
 export function TemplateRadarDimensions({
   doc,
@@ -136,19 +212,26 @@ export function TemplateRadarDimensions({
 }: {
   doc: TemplateDoc
   component: TemplateComponent
-  onChange: (next: string[]) => void
+  onChange: (next: RadarDimensionSpec[]) => void
 }) {
   const fieldConfig = useFieldConfig()
   const groups = useInfoGroups()
   const host = templateHostOf(doc.id)
   const selected = radarDimensionsOf(component)
 
-  const available: { key: string; label: string; hint?: string }[] = (() => {
+  const allFields: RadarFieldOption[] = (() => {
     if (host === 'character') {
       return fieldConfig.character.flatMap((field) =>
         field.key === undefined
           ? []
-          : [{ key: field.key, label: field.label, hint: field.type === 'number' ? '数字' : undefined }],
+          : [
+              {
+                key: field.key,
+                label: field.label,
+                numeric: field.type === 'number',
+                hint: field.type === 'number' ? '数字' : '单行',
+              },
+            ],
       )
     }
     if (host !== 'note') return []
@@ -162,25 +245,42 @@ export function TemplateRadarDimensions({
       .map((key) => ({
         key,
         label: infoFieldLabelOf(group, key),
+        numeric: infoFieldTypeOf(group, key) === 'number',
         hint: INFO_FIELD_TYPE_LABELS[infoFieldTypeOf(group, key)],
       }))
   })()
 
-  const byKey = new Map(available.map((field) => [field.key, field]))
+  const byKey = new Map(allFields.map((field) => [field.key, field]))
+  const selectedFields = new Set(selected.map((dimension) => dimension.field))
+  const available = allFields.filter((field) => field.numeric && !selectedFields.has(field.key))
+  const numericCount = allFields.filter((field) => field.numeric).length
+
   const add = (key: string): void => {
-    if (selected.includes(key) || selected.length >= RADAR_MAX_DIMENSIONS) return
-    onChange([...selected, key])
-  }
-  const move = (index: number, delta: number): void => {
-    const target = index + delta
-    if (target < 0 || target >= selected.length) return
-    const next = selected.slice()
-    const [item] = next.splice(index, 1)
-    next.splice(target, 0, item)
-    onChange(next)
+    if (selectedFields.has(key) || selected.length >= RADAR_MAX_DIMENSIONS) return
+    onChange([...selected, { field: key }])
   }
   const remove = (key: string): void => {
-    onChange(selected.filter((item) => item !== key))
+    onChange(selected.filter((dimension) => dimension.field !== key))
+  }
+  const changeLabel = (key: string, label: string): void => {
+    onChange(
+      selected.map((dimension) =>
+        dimension.field === key
+          ? label === ''
+            ? { field: key }
+            : { field: key, label }
+          : dimension,
+      ),
+    )
+  }
+  const reorder = (activeId: number | string, overId: number | string): void => {
+    const fields = moveId(
+      selected.map((dimension) => dimension.field),
+      String(activeId),
+      String(overId),
+    )
+    const byField = new Map(selected.map((dimension) => [dimension.field, dimension]))
+    onChange(fields.map((field) => byField.get(field)).filter((item): item is RadarDimensionSpec => item !== undefined))
   }
 
   return (
@@ -188,75 +288,53 @@ export function TemplateRadarDimensions({
       <div className="flex items-baseline justify-between gap-2">
         <span className="text-ui text-ink">维度</span>
         <span className="text-micro text-ink-faint">
-          {selected.length}/{RADAR_MAX_DIMENSIONS} · 至少 {RADAR_MIN_DIMENSIONS} 个
+          {selected.length}/{RADAR_MAX_DIMENSIONS} · 建议 3–8 个
         </span>
       </div>
 
       {selected.length === 0 ? (
         <p className="text-caption text-ink-faint">还没选维度</p>
       ) : (
-        <div className="flex flex-col rules-end">
-          {selected.map((key, index) => {
-            const field = byKey.get(key)
-            return (
-              <div key={key} className="row-rule flex items-center gap-1 py-1">
-                <span className="w-4 shrink-0 text-micro text-ink-faint tabular-nums">{index + 1}</span>
-                <span className="min-w-0 flex-1 truncate text-caption text-ink">
-                  {field?.label ?? `${key}（字段已不在）`}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => move(index, -1)}
-                  disabled={index === 0}
-                  aria-label={`上移 ${field?.label ?? key}`}
-                  className={`${ICON_BTN} disabled:opacity-30`}
-                >
-                  <ChevronUp size={13} strokeWidth={2} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => move(index, 1)}
-                  disabled={index === selected.length - 1}
-                  aria-label={`下移 ${field?.label ?? key}`}
-                  className={`${ICON_BTN} disabled:opacity-30`}
-                >
-                  <ChevronDown size={13} strokeWidth={2} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => remove(key)}
-                  aria-label={`移除 ${field?.label ?? key}`}
-                  className={`${ICON_BTN} hover:text-error`}
-                >
-                  <X size={13} strokeWidth={2} />
-                </button>
-              </div>
-            )
-          })}
-        </div>
+        <SortableList ids={selected.map((dimension) => dimension.field)} onReorder={reorder} layout="list">
+          <div className="flex flex-col rules-end">
+            {selected.map((dimension) => (
+              <RadarDimensionRow
+                key={`${dimension.field}:${dimension.label ?? ''}`}
+                dimension={dimension}
+                field={byKey.get(dimension.field)}
+                onChangeLabel={(label) => changeLabel(dimension.field, label)}
+                onRemove={() => remove(dimension.field)}
+              />
+            ))}
+          </div>
+        </SortableList>
       )}
 
-      {available.filter((field) => !selected.includes(field.key)).length > 0 ? (
+      {available.length > 0 ? (
         <div className="flex flex-wrap gap-1">
-          {available
-            .filter((field) => !selected.includes(field.key))
-            .map((field) => (
-              <button
-                key={field.key}
-                type="button"
-                onClick={() => add(field.key)}
-                disabled={selected.length >= RADAR_MAX_DIMENSIONS}
-                title={field.hint === undefined ? undefined : `字段类型：${field.hint}`}
-                className={`${CHIP} disabled:opacity-40`}
-              >
-                + {field.label}
-              </button>
-            ))}
+          {available.map((field) => (
+            <button
+              key={field.key}
+              type="button"
+              onClick={() => add(field.key)}
+              disabled={selected.length >= RADAR_MAX_DIMENSIONS}
+              title={field.hint === undefined ? undefined : `字段类型：${field.hint}`}
+              className={`${CHIP} disabled:opacity-40`}
+            >
+              + {field.label}
+            </button>
+          ))}
         </div>
       ) : null}
 
-      {host === 'note' && available.length === 0 ? (
-        <p className="text-caption text-ink-faint">先在「基本信息」里选一个带字段的组件。</p>
+      {numericCount === 0 ? (
+        <p className="text-caption text-ink-faint">
+          {host === 'note'
+            ? allFields.length === 0
+              ? '先在「基本信息」里选一个带字段的组件。'
+              : '基本信息组件里还没有数字字段。'
+            : '先在字段表里把字段类型设为「数字」。'}
+        </p>
       ) : null}
     </div>
   )
@@ -531,7 +609,7 @@ export function TemplateComponentParams({
   if (defs.length === 0) return null
   const choiceDefs = defs.filter((def) => def.kind === 'choice')
   const textDefs = defs.filter((def) => def.kind === 'text')
-  const dimensionDefs = defs.filter((def) => def.kind === 'fields')
+  const dimensionDefs = defs.filter((def) => def.kind === 'dimensions')
   return (
     <div className="flex flex-col">
       {choiceDefs.length > 0 ? (

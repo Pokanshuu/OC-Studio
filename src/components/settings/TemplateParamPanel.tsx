@@ -135,7 +135,7 @@ export function TemplateParamPanel({
         {active.doc.components
           .filter((component) => component.id === componentId)
           .flatMap((component) => [
-            ...(componentId === 'radar' && active.defs.some((def) => def.kind === 'fields')
+            ...(componentId === 'radar' && active.defs.some((def) => def.kind === 'dimensions')
               ? [
                   <TemplateRadarDimensions
                     key={`${active.doc.id}-dimensions`}

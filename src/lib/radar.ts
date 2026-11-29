@@ -5,7 +5,7 @@
  * 不 import React / Dexie —— 编辑器、静态站导出与海报导出共用同一份，
  * 避免「界面一套轴、导出另一套轴」。
  */
-import type { TemplateComponent } from './templates/types'
+import type { RadarDimensionSpec, TemplateComponent } from './templates/types'
 
 export type RadarView = 'chart' | 'table'
 
@@ -13,22 +13,43 @@ export const RADAR_DEFAULT_SCALE = 10
 export const RADAR_MAX_DIMENSIONS = 8
 export const RADAR_MIN_DIMENSIONS = 3
 
-/** 组件参数里的维度键（有序、去空、去重、封顶 8 个） */
-export function radarDimensionsOf(component: TemplateComponent | undefined): string[] {
+/**
+ * 组件参数里的维度（有序、去空、去重、封顶 8 个）。
+ *
+ * 兼容两种形态：
+ * - 新：`[{ field: '力量', label: '物理' }]`
+ * - 旧：`['力量', '敏捷']`（`label` 空 = 回落字段显示名）
+ */
+export function radarDimensionsOf(component: TemplateComponent | undefined): RadarDimensionSpec[] {
   const raw = component?.params?.dimensions
-  const list = Array.isArray(raw)
-    ? raw.filter((item): item is string => typeof item === 'string')
+  const list: unknown[] = Array.isArray(raw)
+    ? raw
     : typeof raw === 'string'
       ? raw.split(/[,，、]/)
       : []
-  const out: string[] = []
+  const out: RadarDimensionSpec[] = []
+  const seen = new Set<string>()
   for (const item of list) {
-    const key = item.trim()
-    if (key === '' || out.includes(key)) continue
-    out.push(key)
+    let field = ''
+    let label = ''
+    if (typeof item === 'string') {
+      field = item.trim()
+    } else if (item !== null && typeof item === 'object') {
+      const record = item as { field?: unknown; label?: unknown }
+      field = typeof record.field === 'string' ? record.field.trim() : ''
+      label = typeof record.label === 'string' ? record.label.trim() : ''
+    }
+    if (field === '' || seen.has(field)) continue
+    seen.add(field)
+    out.push(label === '' ? { field } : { field, label })
     if (out.length >= RADAR_MAX_DIMENSIONS) break
   }
   return out
+}
+
+/** 轴名：优先组件里配的 label，其次字段显示名，最后字段键 */
+export function radarDimensionLabel(spec: RadarDimensionSpec, fieldLabel?: string): string {
+  return spec.label?.trim() || fieldLabel?.trim() || spec.field
 }
 
 /** 统一刻度上限；参数写坏 / 小于 1 时回到 10 */
