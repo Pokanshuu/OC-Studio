@@ -391,6 +391,66 @@ check(
   )
 }
 
+// ── 封面组件被移除：详情页不再画头图（与卡片同一口径，issue #18）────────
+{
+  const noCover = buildSite(
+    {
+      ...data,
+      characters: [character({ id: 21, name: '无封面', headerUrl: '附件/header.png' })],
+    },
+    {
+      images: new Map(),
+      templates: [
+        {
+          id: 'character',
+          name: '角色',
+          aliases: [],
+          components: [
+            { id: 'cover', enabled: false },
+            { id: 'info', enabled: true },
+            { id: 'body', enabled: true },
+          ],
+        },
+      ],
+    },
+  )
+  check('模板移除封面后详情页不画头图', !noCover.includes('class="banner"'))
+}
+
+// ── 雷达图：与编辑器同一份几何，空值 / 越界要明说 ──────────────────────
+{
+  const radarHtml = buildSite(
+    {
+      ...data,
+      characters: [
+        character({
+          id: 13,
+          name: '雷达测试',
+          custom: { 力量: '5', 敏捷: '8', 智力: '12' },
+        }),
+      ],
+    },
+    {
+      images: new Map(),
+      templates: [
+        {
+          id: 'character',
+          name: '角色',
+          aliases: [],
+          components: [
+            { id: 'radar', enabled: true, params: { dimensions: ['力量', '敏捷', '智力'], scale: 10 } },
+            { id: 'body', enabled: true },
+          ],
+        },
+      ],
+      fields: defaultFieldConfig(),
+    },
+  )
+  check('雷达图输出 SVG', radarHtml.includes('class="radar-svg"'))
+  check('雷达图轴标签可见', radarHtml.includes('力量') && radarHtml.includes('智力'))
+  check('雷达图越界就地提示', radarHtml.includes('超出 0–10'))
+}
+
 // ── 引用：指得到就成链接，指不到就退回纯文本 ───────────────────────────
 // 这是「导出后正文里的 @ 与 [[ ]] 还点不点得动」的契约。指不到却仍生成
 // `#/character/9999` 的话，读者点进去是一片空白 —— 比纯文本更糟。

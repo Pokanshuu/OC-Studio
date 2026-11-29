@@ -39,6 +39,7 @@ import { isTauri } from "@/lib/env"
 import { getChromiumVersion, isBelowTargetVersion, isHarmonyOS, getHarmonyOSVersion, isSafeAreaEnvAvailable, estimateSafeAreaInsets, getSafeAreaBottomCorrection, isMobilePlatform } from "@/lib/browser-compat"
 import { toast } from 'sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { ResizeActivity } from '@/components/layout/ResizeActivity'
 
 /**
  * 分类表随库走：**不能挂在 Sidebar 上**（关闭侧栏 / 手机上 Sidebar 不渲染时，
@@ -352,6 +353,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   <VaultSurfaces />
                   <VaultConfigSync />
                   <VaultInspirationsSync />
+                  <ResizeActivity />
                   <DevMockBadge />
                 </MobilePageHeaderProvider>
               </MobileNavigationProvider>

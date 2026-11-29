@@ -7,12 +7,16 @@ import {
   AnimationBlock,
   AvatarBlock,
   GalleryBlock,
+  RadarBlock,
   SummaryBlock,
 } from '@/components/shared/template-blocks'
 import { TagsSection } from '@/components/shared/TagsSection'
 import { TemplateRenderer } from '@/components/shared/TemplateRenderer'
 import { useTemplates } from '@/lib/templates/store'
 import { componentLabel, componentParam } from '@/lib/templates/params'
+import { radarDimensionsOf } from '@/lib/radar'
+import { useFieldConfig } from '@/lib/fields'
+import { useSettingsTrigger } from '@/components/layout/SettingsTriggerContext'
 import { TITLE_INPUT } from '@/lib/ui-tokens'
 import type { CharacterForm } from '../hooks/useCharacterForm'
 import { CharacterInfoSection } from './CharacterInfoSection'
@@ -51,6 +55,8 @@ export function CharacterFrontmatter({
   body,
 }: CharacterFrontmatterProps) {
   const { templates } = useTemplates()
+  const { openSettings } = useSettingsTrigger()
+  const fieldConfig = useFieldConfig()
   const template = templates.find((doc) => doc.id === 'character')
 
   // 相册列数：模板参数 `columns` 优先，缺省按布局 3 / 4
@@ -72,6 +78,25 @@ export function CharacterFrontmatter({
   const avatarEnabled = template?.components.some(
     (component) => component.id === 'avatar' && component.enabled,
   ) ?? false
+
+  // 雷达图：维度 / 刻度 / 默认视图都来自模板参数；值直接读写角色的数字自建字段
+  const radarComponent = template?.components.find((component) => component.id === 'radar')
+  const radarDimensions = radarDimensionsOf(radarComponent).map((key) => {
+    const field = fieldConfig.character.find((item) => item.key === key)
+    return { key, label: field?.label ?? key, raw: form.custom[key] ?? '' }
+  })
+  const radarScale = Number(componentParam(radarComponent, 'scale', 10))
+  const radarSection = (
+    <RadarBlock
+      dimensions={radarDimensions}
+      scale={Number.isFinite(radarScale) && radarScale > 0 ? radarScale : 10}
+      defaultView={componentParam(radarComponent, 'view', 'chart') === 'table' ? 'table' : 'chart'}
+      showTitle={componentParam(radarComponent, 'title', true) !== false}
+      title={componentLabel(radarComponent) || '能力图'}
+      onValueChange={(key, value) => form.setCustomValue(key, value)}
+      onConfigure={() => openSettings('world', 'templates', 'character')}
+    />
+  )
 
   const portraitSection = (
     <GalleryBlock
@@ -222,6 +247,8 @@ export function CharacterFrontmatter({
                 <CharacterInfoSection form={form} onNavigateToCountry={onNavigateToCountry} compact={compact} />
               </div>
             )
+          case 'radar':
+            return radarSection
           case 'portrait':
             return portraitSection
           case 'animation':

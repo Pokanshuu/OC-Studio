@@ -72,6 +72,8 @@ export function WorldCustomFields({
   fieldKeys,
   fieldTypes,
   fieldLabels,
+  custom: controlledCustom,
+  onCustomChange,
 }: {
   entry: WorldEntry
   fieldKeys?: string[]
@@ -79,6 +81,12 @@ export function WorldCustomFields({
   fieldTypes?: Record<string, InfoFieldType>
   /** 模板里设的显示名（键 → 名字）；缺省用字段键 */
   fieldLabels?: Record<string, string>
+  /**
+   * 受控的自定义字段值。给了就由宿主（NoteTemplateContent）统一持有一份，
+   * 雷达图组件才能和「基本信息」读写同一个对象；不给 = 旧的自持状态 + 防抖写库。
+   */
+  custom?: Record<string, string>
+  onCustomChange?: (next: Record<string, string>) => void
 }) {
   const configured = useFields('worldEntry').filter((field) => field.key !== undefined)
   /** 模板声明了字段就只显示那几行；没声明时回落到字段表里的全部自定义字段 */
@@ -90,7 +98,8 @@ export function WorldCustomFields({
     )
   }, [configured, fieldKeys])
 
-  const [custom, setCustom] = useState<Record<string, string>>(() => ({ ...(entry.custom ?? {}) }))
+  const [localCustom, setLocalCustom] = useState<Record<string, string>>(() => ({ ...(entry.custom ?? {}) }))
+  const custom = controlledCustom ?? localCustom
   const [start, setStart] = useState<ParsedTime>(() => parseTime(entry.time ?? ''))
   const [end, setEnd] = useState<ParsedTime>(() => parseTime(entry.endTime ?? ''))
   const [place, setPlace] = useState(entry.location ?? '')
@@ -135,9 +144,14 @@ export function WorldCustomFields({
   }, [flush])
 
   const changeCustom = (key: string, value: string): void => {
-    const next = { ...customRef.current, [key]: value }
+    const next = { ...(controlledCustom ?? customRef.current), [key]: value }
+    if (onCustomChange !== undefined) {
+      // 受控：写入交给宿主统一防抖，避免「基本信息」与「雷达图」各存一份
+      onCustomChange(next)
+      return
+    }
     customRef.current = next
-    setCustom(next)
+    setLocalCustom(next)
     schedule({ custom: next })
   }
 
@@ -217,7 +231,7 @@ export function WorldCustomFields({
               <span className={FIELD_LABEL}>{label}</span>
               <FieldControl
                 type={row.type}
-                value={custom[row.key] ?? ''}
+                value={(controlledCustom ?? custom)[row.key] ?? ''}
                 onChange={(next) => changeCustom(row.key, next)}
               />
             </div>

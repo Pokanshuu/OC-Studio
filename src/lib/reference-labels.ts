@@ -69,7 +69,15 @@ export function retitleRefs(doc: DocNode, names: ReadonlyMap<string, string>): D
   if (entityType !== null && doc.attrs?.id) {
     const nextName = names.get(refKey(entityType, String(doc.attrs.id)))
     if (nextName !== undefined && nextName !== '' && doc.attrs.label !== nextName) {
-      updated = { ...doc, attrs: { ...doc.attrs, label: nextName } }
+      const attrs: Record<string, unknown> = { ...doc.attrs, label: nextName }
+      /**
+       * wikiLink 的 `raw` 是写盘时的原始 Markdown（`[[旧文件名]]`）。标题 / 文件名
+       * 改了以后必须丢掉它，让 `markdown-bridge` 按**当前路径**重新生成目标 ——
+       * 否则正文里会永远留着旧文件名，Obsidian 那边就断了（issue #16）。
+       * mention 没有 raw，不受影响。
+       */
+      if (doc.type === 'wikiLink') delete attrs.raw
+      updated = { ...doc, attrs }
     }
   }
 

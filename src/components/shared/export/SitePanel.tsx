@@ -29,6 +29,8 @@ import {
 } from '@/lib/export/presets'
 import { downloadText } from '@/lib/export/download'
 import { useSettings } from '@/lib/settings'
+import { useTemplates } from '@/lib/templates/store'
+import { useFieldConfig } from '@/lib/fields'
 import { getThemePreset, type ThemePresetId } from '@/lib/theme/presets'
 import { useIsDarkTheme } from '@/lib/use-theme'
 import { SWITCH_CLASSES, SWITCH_DOT } from '@/components/settings/controls'
@@ -170,6 +172,9 @@ function SitePreviewFrame({
 
 export function SitePanel() {
   const { settings, updateSetting } = useSettings()
+  // 详情页的区块显隐 / 标题 / 雷达图都跟编辑器模板与字段表走（不是站点另写一套）
+  const { templates } = useTemplates()
+  const fieldConfig = useFieldConfig()
   const [stored] = useState<StoredConfig>(loadStoredConfig)
 
   const [title, setTitle] = useState(stored.title ?? '')
@@ -250,8 +255,10 @@ export function SitePanel() {
       sections,
       theme: resolveTheme(themeChoice, settings.themePreset, isDark),
       template,
+      templates,
+      fields: fieldConfig,
     })
-  }, [data, images, title, sections, themeChoice, settings.themePreset, isDark, template])
+  }, [data, images, title, sections, themeChoice, settings.themePreset, isDark, template, templates, fieldConfig])
 
   const ready = data !== null && (!inlineImages || imagesReady)
   const sizeKb = previewHtml === '' ? 0 : Math.max(1, Math.round(previewHtml.length / 1024))
@@ -293,6 +300,8 @@ export function SitePanel() {
         sections,
         theme: resolveTheme(themeChoice, settings.themePreset, isDark),
         template,
+        templates,
+        fields: fieldConfig,
       })
       await downloadText(html, 'index.html', 'text/html')
       toast.success('静态网站已导出', { description: '单文件，改名 index.html 即可发布' })

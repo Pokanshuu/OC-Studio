@@ -1,7 +1,8 @@
 'use client'
 
 import { useState } from 'react'
-import { Plus, RotateCcw } from 'lucide-react'
+import { ChevronDown, Plus, RotateCcw } from 'lucide-react'
+import { MediaContextMenu } from '@/components/shared/MediaContextMenu'
 import { toast } from 'sonner'
 import {
   FIELD_KIND_LABELS,
@@ -22,9 +23,13 @@ import { isImeComposing } from '@/lib/ime'
 
 /** 行实现统一在 `FieldRow.tsx`（列型 / 组件型共用一套语法） */
 
+/** 自建字段目前开放两种控件；雷达图要的是「数字」 */
+const CUSTOM_FIELD_TYPE_LABELS = { text: '单行', number: '数字' } as const
+
 function FieldGroup({ kind, showTitle = true }: { kind: FieldKind; showTitle?: boolean }) {
   const fields = useFieldConfig()[kind]
   const [draftName, setDraftName] = useState('')
+  const [typeMenu, setTypeMenu] = useState<{ id: string; at: { x: number; y: number } } | null>(null)
   /** 数据里还在、表里已经没有的键：删了行不等于删了值，得留一条找回的路 */
   const { keys: orphanKeys } = useOrphanFieldKeys(kind, fields)
 
@@ -58,6 +63,10 @@ function FieldGroup({ kind, showTitle = true }: { kind: FieldKind; showTitle?: b
 
   const remove = (index: number) => {
     commit(fields.filter((_, i) => i !== index))
+  }
+
+  const setType = (id: string, type: FieldDef['type']): void => {
+    commit(fields.map((field) => (field.id === id ? { ...field, type } : field)))
   }
 
   const addCustom = () => {
@@ -125,6 +134,22 @@ function FieldGroup({ kind, showTitle = true }: { kind: FieldKind; showTitle?: b
               id={field.id}
               value={field.label}
               badge={isCustomField(field) ? '自建' : undefined}
+              typeSlot={
+                isCustomField(field) && (field.type === 'text' || field.type === 'number') ? (
+                  <button
+                    type="button"
+                    onClick={(event) => {
+                      const rect = event.currentTarget.getBoundingClientRect()
+                      setTypeMenu({ id: field.id, at: { x: rect.left, y: rect.bottom + 4 } })
+                    }}
+                    title="字段类型"
+                    className="flex shrink-0 items-center gap-0.5 px-1 text-micro text-ink-faint transition-colors hover:text-ink"
+                  >
+                    {CUSTOM_FIELD_TYPE_LABELS[field.type]}
+                    <ChevronDown size={10} strokeWidth={2} />
+                  </button>
+                ) : undefined
+              }
               onRename={(label) => rename(index, label)}
               onRemove={() => remove(index)}
             />
@@ -157,6 +182,17 @@ function FieldGroup({ kind, showTitle = true }: { kind: FieldKind; showTitle?: b
           <span className="text-micro text-ink-faint">这一类暂时只能增删内置字段</span>
         )}
       </div>
+
+      {typeMenu !== null ? (
+        <MediaContextMenu
+          at={typeMenu.at}
+          onClose={() => setTypeMenu(null)}
+          items={[
+            { label: '单行', onSelect: () => setType(typeMenu.id, 'text') },
+            { label: '数字', onSelect: () => setType(typeMenu.id, 'number') },
+          ]}
+        />
+      ) : null}
     </section>
   )
 }

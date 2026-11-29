@@ -40,6 +40,7 @@ export type PosterCoverPlacement = 'auto' | 'top' | 'left' | 'right' | 'backgrou
 /** 正文流的块。标题 / 封面 / 别名 / 署名是版式锚点，不参与排序。 */
 export type PosterBlockId =
   | 'fields'
+  | 'radar'
   | 'tags'
   | 'time'
   | 'location'
@@ -50,6 +51,7 @@ export type PosterBlockId =
 
 export const POSTER_BLOCK_IDS: PosterBlockId[] = [
   'fields',
+  'radar',
   'tags',
   'time',
   'location',
@@ -61,6 +63,7 @@ export const POSTER_BLOCK_IDS: PosterBlockId[] = [
 
 export const POSTER_BLOCK_LABELS: Record<PosterBlockId, string> = {
   fields: '基本信息',
+  radar: '雷达图',
   tags: '标签',
   time: '时间',
   location: '地点',
@@ -79,6 +82,17 @@ export type PosterFieldColumns = 'auto' | 1 | 2
 export interface PosterField {
   label: string
   value: string
+}
+
+/** 海报上的雷达图：维度名 + 数值（空值 null，不伪装成 0） */
+export interface PosterRadarPoint {
+  label: string
+  value: number | null
+}
+
+export interface PosterRadar {
+  points: PosterRadarPoint[]
+  max: number
 }
 
 /** 关系一行：`label` 是对方名字，`value` 是关系名 */
@@ -105,6 +119,7 @@ export interface PosterData {
   cover?: string
   aliases: string[]
   fields: PosterField[]
+  radar?: PosterRadar
   tags: string[]
   summary: string
   body: string
@@ -141,6 +156,7 @@ export interface PosterOptions {
   blockOrder: PosterBlockId[]
   showCover: boolean
   showFields: boolean
+  showRadar: boolean
   showTags: boolean
   showRelations: boolean
   showGallery: boolean
@@ -216,6 +232,7 @@ export const DEFAULT_POSTER_OPTIONS: PosterOptions = {
   blockOrder: [...DEFAULT_POSTER_BLOCK_ORDER],
   showCover: true,
   showFields: true,
+  showRadar: false,
   showTags: true,
   showRelations: false,
   showGallery: false,
@@ -231,6 +248,7 @@ export const DEFAULT_POSTER_OPTIONS: PosterOptions = {
 /** 内容开关与 block id 的对应关系（正文流用）。 */
 export const POSTER_BLOCK_SWITCH: Record<PosterBlockId, keyof PosterOptions> = {
   fields: 'showFields',
+  radar: 'showRadar',
   tags: 'showTags',
   time: 'showTime',
   location: 'showLocation',

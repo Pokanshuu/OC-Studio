@@ -46,6 +46,13 @@ export const TEMPLATE_COMPONENTS: ComponentMeta[] = [
     params: ['label'],
     note: '角色专属：单个视频槽（animation）',
   },
+  {
+    id: 'radar',
+    label: '雷达图',
+    level: 'block',
+    params: ['view', 'scale', 'dimensions', 'title'],
+    note: '数值自建字段的可视化；表格可编辑，图表只读',
+  },
   { id: 'summary', label: '简介', level: 'block' },
   { id: 'body', label: '正文', level: 'block', note: '无标题行，位置可排' },
 ]

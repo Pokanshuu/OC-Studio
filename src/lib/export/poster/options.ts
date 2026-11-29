@@ -57,6 +57,7 @@ const TEMPLATE_ID_BY_SUBJECT: Record<'character' | 'event' | 'country' | 'world'
  */
 const POSTER_BLOCK_BY_COMPONENT: Partial<Record<TemplateComponentId, PosterBlockId>> = {
   info: 'fields',
+  radar: 'radar',
   tags: 'tags',
   summary: 'summary',
   body: 'body',
@@ -105,6 +106,7 @@ export function posterTemplateDefaults(
   const infoEnabled = enabled.has('info')
   return {
     showFields: hasBlock('fields') && infoEnabled,
+    showRadar: hasBlock('radar') && enabled.has('radar'),
     showTags: hasBlock('tags') && enabled.has('tags'),
     showTime: infoEnabled && hints?.time === true,
     showLocation: infoEnabled && hints?.location === true,
@@ -143,6 +145,8 @@ export function normalizePosterOptions(value: unknown): PosterOptions {
     blockOrder: normalizeBlockOrder(record.blockOrder),
     showCover: record.showCover !== false,
     showFields: record.showFields !== false,
+    // 雷达图不是每张海报都有：默认关，模板里有雷达图时由 `posterTemplateDefaults` 打开
+    showRadar: record.showRadar === true,
     showTags: record.showTags !== false,
     showRelations: record.showRelations === true,
     showGallery: record.showGallery === true,

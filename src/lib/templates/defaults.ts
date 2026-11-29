@@ -28,18 +28,24 @@ export const BUILTIN_TEMPLATES: TemplateDoc[] = [
     aliases: ['人物'],
     // 头像是独立组件（2026-11-09）：封面只画横幅，头像在自己的 1:1 槽里；
     // 立绘 / 动画也是组件（2026-11-09），不再硬编码在「基本信息」里
-    components: components([
-      'cover',
-      'avatar',
-      'info',
-      'portrait',
-      'relations',
-      'tags',
-      'gallery',
-      'summary',
-      'animation',
-      'body',
-    ]),
+    components: components(
+      [
+        'cover',
+        'avatar',
+        'info',
+        'radar',
+        'portrait',
+        'relations',
+        'tags',
+        'gallery',
+        'summary',
+        'animation',
+        'body',
+      ],
+      {},
+      // 雷达图是可选组件：默认不显示，用户在编排层打开 / 配维度
+      ['radar'],
+    ),
   },
   {
     id: 'event',

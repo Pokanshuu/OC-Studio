@@ -33,6 +33,7 @@ import { useInfoGroups } from '@/lib/templates/info-groups'
 import type { Category } from '@/lib/categories/types'
 import { EntityEditorShell } from '@/components/shared/EntityEditorShell'
 import { NoteTemplateButton } from '@/features/world/components/NoteTemplateButton'
+import { useEditor } from '@/components/layout/EditorContext'
 import { BTN_QUIET, CENTER_STATE, LOADING_TEXT } from '@/lib/ui-tokens'
 
 interface CategoryEntryEditorProps {
@@ -89,6 +90,13 @@ function CategoryEntryEditorInner({
   const [tags, setTags] = useState<number[]>(entry.tags ?? [])
   const [templateOverride, setTemplateOverride] = useState<string | null>(null)
   const [bodyEditor, setBodyEditor] = useState<Editor | null>(null)
+  const { setEditing, clearEditing } = useEditor()
+
+  // 与世界观编辑器同一条口径：草稿 dirty 要进全局状态栏（issue #15）
+  useEffect(() => {
+    setEditing('world', entryId)
+    return () => clearEditing()
+  }, [entryId, setEditing, clearEditing])
 
   const refresh = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: ['worldEntries'] })

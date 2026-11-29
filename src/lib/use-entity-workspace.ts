@@ -111,6 +111,8 @@ export function useEntityWorkspace() {  const { activeItem: desktopActiveItem, s
       : activeItem === '角色' ? 'character'
       : activeItem === '国家' ? 'country'
       : activeItem === '世界观' ? 'world'
+      // 分类条目也写 worldEntries，编辑器内同样用 `world` 上报草稿状态
+      : activeItem !== null && isCategoryItem(activeItem) ? 'world'
       : null
     setActiveEntity(nextType)
     /**

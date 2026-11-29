@@ -7,7 +7,22 @@ import type { Area, Point } from 'react-easy-crop'
 import { RotateCcw, RotateCw, Check, X, ZoomOut, ZoomIn, Loader2 } from 'lucide-react'
 import { getCroppedBlob } from '@/lib/image-crop'
 import 'react-easy-crop/react-easy-crop.css'
-import { BTN_PRIMARY, ICON_BTN_MD } from '@/lib/ui-tokens'
+import { BTN_PRIMARY, CHIP, CHIP_ON, ICON_BTN_MD } from '@/lib/ui-tokens'
+
+export interface CropRatioOption {
+  /** 宽 / 高 */
+  value: number
+  label: string
+}
+
+/** 封面类 3:2 槽位可选的裁剪规格（头图 / 词条封面共用） */
+export const COVER_CROP_RATIOS: CropRatioOption[] = [
+  { value: 3 / 2, label: '3:2' },
+  { value: 16 / 9, label: '16:9' },
+  { value: 4 / 3, label: '4:3' },
+  { value: 1, label: '1:1' },
+  { value: 4 / 5, label: '4:5' },
+]
 
 interface ImageCropperProps {
   open: boolean
@@ -15,6 +30,11 @@ interface ImageCropperProps {
   aspect: number
   shape?: 'rect' | 'round'
   loading?: boolean
+  /**
+   * 可选比例。给了就在裁剪器顶部出现一排分段按钮（封面这类槽位可以按
+   * 3:2 / 16:9 / 1:1 等规格裁）；不给 = 只使用 `aspect`。
+   */
+  ratios?: CropRatioOption[]
   onComplete: (blob: Blob) => void
   onClose: () => void
 }
@@ -25,6 +45,7 @@ export function ImageCropper({
   aspect,
   shape = 'rect',
   loading = false,
+  ratios,
   onComplete,
   onClose,
 }: ImageCropperProps) {
@@ -32,6 +53,8 @@ export function ImageCropper({
   const [zoom, setZoom] = useState(1)
   const [rotation, setRotation] = useState(0)
   const [croppedAreaPixels, setCroppedAreaPixels] = useState<Area | null>(null)
+  /** 用户在这次裁剪里选的比例；没给 `ratios` 时始终等于 `aspect` */
+  const [activeAspect, setActiveAspect] = useState(aspect)
 
   useEffect(() => {
     if (open) {
@@ -40,13 +63,14 @@ export function ImageCropper({
       setZoom(1)
       setRotation(0)
       setCroppedAreaPixels(null)
+      setActiveAspect(aspect)
     } else {
       document.body.style.overflow = ''
     }
     return () => {
       document.body.style.overflow = ''
     }
-  }, [open])
+  }, [open, aspect])
 
   if (!open) return null
 
@@ -81,6 +105,33 @@ export function ImageCropper({
         </button>
       </div>
 
+      {/* 比例：封面 / 头图这类槽位可以选别的规格；裁剪结果按所选比例输出 */}
+      {ratios !== undefined && ratios.length > 1 ? (
+        <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-line px-4 py-2">
+          <span className="mr-1 text-micro text-ink-faint">比例</span>
+          {ratios.map((option) => {
+            const selected = Math.abs(activeAspect - option.value) < 0.0001
+            return (
+              <button
+                key={option.label}
+                type="button"
+                aria-pressed={selected}
+                onClick={() => {
+                  setActiveAspect(option.value)
+                  setCrop({ x: 0, y: 0 })
+                  setZoom(1)
+                  setRotation(0)
+                  setCroppedAreaPixels(null)
+                }}
+                className={selected ? CHIP_ON : `${CHIP} transition-colors hover:text-ink`}
+              >
+                {option.label}
+              </button>
+            )
+          })}
+        </div>
+      ) : null}
+
       {/* Cropper area */}
       <div className="relative flex-1 bg-black/80">
         <Cropper
@@ -88,7 +139,7 @@ export function ImageCropper({
           crop={crop}
           zoom={zoom}
           rotation={rotation}
-          aspect={aspect}
+          aspect={activeAspect}
           cropShape={shape}
           showGrid
           onCropChange={setCrop}

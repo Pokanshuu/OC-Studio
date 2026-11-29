@@ -8,7 +8,7 @@ import { convertHeifToJpeg } from '@/lib/image-heif'
 import { useMediaDownload } from '@/lib/use-media-download'
 import { useMediaMenu } from '@/lib/use-media-menu'
 import { Avatar } from './Avatar'
-import { ImageCropper } from './ImageCropper'
+import { COVER_CROP_RATIOS, ImageCropper } from './ImageCropper'
 import { StretchyHeader } from './StretchyHeader'
 import { FullscreenViewer } from './FullscreenViewer'
 import { MediaContextMenu, type MediaMenuItem } from './MediaContextMenu'
@@ -282,6 +282,7 @@ export function ProfileBannerEditor({
           open={headerCropperOpen}
           src={headerRawFileUrl}
           aspect={3/2}
+          ratios={COVER_CROP_RATIOS}
           shape="rect"
           loading={headerConverting}
           onComplete={handleHeaderCropComplete}

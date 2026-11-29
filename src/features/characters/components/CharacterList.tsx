@@ -50,6 +50,7 @@ import { BTN_QUIET, CENTER_STATE, CHIP, LIST_GRID, LOADING_TEXT } from '@/lib/ui
 import { ListEmptyState } from '@/components/shared/ListEmptyState'
 import { useDelayedFlag } from '@/lib/use-delayed-flag'
 import { useListNavigation } from '@/lib/use-list-navigation'
+import { useTemplateComponentEnabled } from '@/lib/templates/store'
 
 interface CharacterListProps {
   characters: Character[]
@@ -72,6 +73,8 @@ export function CharacterList({
   onDeleteCharacter,
 }: CharacterListProps) {
   const { isMobile } = useDevice()
+  // 角色模板移除了「封面」= 这个类型不想要头图；列表卡跟着走，别让组件开关看起来没生效
+  const showCover = useTemplateComponentEnabled('character', 'cover')
   const handleSelect = useMemo(() => withTouchFeedback(onSelectCharacter), [onSelectCharacter])
   const [sortKey, setSortKey] = useState<SortKey>(() => readSortKey(SORT_STORAGE_KEY, 'updatedAt'))
   const [folderFilter, setFolderFilter] = useState<FolderFilter>('all')
@@ -267,6 +270,8 @@ export function CharacterList({
   /** 堆的正面：取第一个有图的成员（只一张，足够表现「里面是什么」） */
   const stackCover = useCallback(
     (name: string): string[] => {
+      // 模板移除了「封面」组件：文件夹堆也不拿头图/头像假装成封面
+      if (!showCover) return []
       const member = characters.find(
         (character) => (character.folder ?? '').trim() === name && (character.headerUrl || character.avatarUrl),
       )
@@ -276,7 +281,7 @@ export function CharacterList({
         : resolveImageUrl(member.avatarUrl as string, 'avatar')
       return src ? [src] : []
     },
-    [characters],
+    [characters, showCover],
   )
 
   const filtered = useMemo(() => {
@@ -495,6 +500,7 @@ export function CharacterList({
                           onLongPress={() => openActionSheet(character)}
                           countryName={getCountryName(character)}
                           isMobile={isMobile}
+                          showCover={showCover}
                         />
                       )),
                     ]}
@@ -570,6 +576,7 @@ export function CharacterList({
                     countryName={getCountryName(character)}
                     isMobile={isMobile}
                     sortable={manual}
+                    showCover={showCover}
                   />
                 </div>
               ))}

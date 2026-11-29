@@ -29,6 +29,8 @@ interface CharacterItemProps {
   sortable?: boolean
   /** 桌面列表选中模型（use-list-navigation）给的一组属性 */
   nav?: ListItemHandlers
+  /** 模板里的「封面」组件被移除后，列表卡不再拿头图当封面 */
+  showCover?: boolean
 }
 
 /** 「画廊」视图的卡片：一张封面（照片 → 渐进模糊 → 色块，名字落在色块里） */
@@ -43,6 +45,7 @@ export function CharacterCard({
   onMoveToFolder,
   sortable = false,
   nav,
+  showCover = true,
 }: CharacterItemProps) {
   const displayNationality = countryName || character.nationalityLegacy
   const meta = [character.race, displayNationality].filter(Boolean).join(' · ')
@@ -55,7 +58,7 @@ export function CharacterCard({
       title={character.name}
       intro={coverExcerpt(character.bio, 84)}
       meta={meta || undefined}
-      imageSrc={character.headerUrl ? resolveImageUrl(character.headerUrl, 'header') : undefined}
+      imageSrc={showCover && character.headerUrl ? resolveImageUrl(character.headerUrl, 'header') : undefined}
       tintSrc={avatar}
       emblem={avatar ? <Avatar src={character.avatarUrl} fill /> : undefined}
       marker={

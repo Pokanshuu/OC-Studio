@@ -16,6 +16,7 @@ import {
   normalizeRelPath,
   originalRelPathFromTrash,
   pickPreferredFolder,
+  sanitizeFileName,
   trashRelPath,
 } from './vault-paths'
 import {
@@ -98,7 +99,10 @@ export interface VaultFlushReport {
 export interface VaultWriteStatus {
   pending: number
   flushing: boolean
-  /** 队列里有「已尝试过、等用户重试」的条目（不会自动重试） */
+  /**
+   * 队列里「已尝试过、等用户处理」的条目（普通失败 + 外部改动冲突，不会自动重试）。
+   * 状态栏据此判断是否还能说「已同步」。
+   */
   failed: number
   lastError: string | null
   lastFlushedAt: number | null
@@ -188,7 +192,7 @@ export function currentStatus(): VaultWriteStatus {
   return {
     pending: pending.size,
     flushing,
-    failed: failedKeys.size,
+    failed: failedKeys.size + conflictedKeys.size,
     lastError,
     lastFlushedAt,
   }
@@ -565,6 +569,68 @@ function folderOfRelPath(relPath: string): string {
   const normalized = normalizeRelPath(relPath)
   const slash = normalized.lastIndexOf('/')
   return slash > 0 ? normalized.slice(0, slash) : ''
+}
+
+/**
+ * 当前文件名是否**仍由旧标题派生**。返回文件名前缀（小说章节的 `第03章-`，其余空串）。
+ *
+ * 只有这种情况才跟着标题改文件名（issue #16）：
+ * - 用户从未手动改过文件名（当前基名 === 旧标题清洗后的结果）；
+ * - 允许撞名后缀 ` (2)`，也允许小说章节的 `第NN章-` 前缀。
+ *
+ * 一旦用户在 Obsidian 里手动改过文件名，就不再自动搬 —— 那是用户的整理成果。
+ */
+function derivedFilePrefix(relPath: string, previousTitle: string): string | null {
+  const base = fileBaseOfRelPath(relPath)
+  if (base === undefined) return null
+  const sanitized = sanitizeFileName(previousTitle)
+  if (sanitized === '') return null
+
+  const chapter = /^(第\s*\d+\s*章-)(.*)$/.exec(base)
+  if (chapter !== null) return chapter[2] === sanitized ? chapter[1] : null
+
+  if (base === sanitized) return ''
+  // 撞名后缀：`新角色 (2).md` 仍算「由新角色派生」，改名时一起跟上
+  if (base.startsWith(`${sanitized} (`) && /^\(\d+\)$/.test(base.slice(sanitized.length + 2))) {
+    return ''
+  }
+  return null
+}
+
+/** 标题变化后要搬到的路径；不满足「文件名仍由旧标题派生」时返回 null */
+function planTitleRename(
+  table: VaultTableName,
+  row: Record<string, unknown>,
+  state: VaultEntryState | undefined,
+  session: VaultSession,
+): { from: string; to: string; title: string } | null {
+  if (state === undefined || state.relPath === '' || state.trashed) return null
+  if (row.deleted === true) return null
+  const kind = KIND_BY_TABLE[table]
+  if (kind === null || kind === 'tag') return null
+
+  const previousTitle = String(
+    (state.entity as { name?: unknown; title?: unknown } | null)?.name ??
+      (state.entity as { title?: unknown } | null)?.title ??
+      '',
+  )
+  const nextTitle = String(row.name ?? row.title ?? '')
+  if (previousTitle === '' || nextTitle === '' || previousTitle === nextTitle) return null
+
+  const prefix = derivedFilePrefix(state.relPath, previousTitle)
+  if (prefix === null) return null
+
+  const folder = folderOfRelPath(state.relPath)
+  const fileName = `${prefix}${sanitizeFileName(nextTitle)}`
+  // 先把旧路径从占用表里摘掉，否则 allocate 会把它当成「另一条同名文件」
+  const occupied = new Set(session.occupied)
+  occupied.delete(state.relPath)
+  const nextRelPath = allocateRelPath(kind, nextTitle, occupied, folder, fileName)
+  if (nextRelPath === state.relPath) return null
+  // Windows / macOS 大小写不敏感：只改大小写时 Rust 的 rename 会报「目标已存在」，
+  // 不做这种没有实际意义的搬运。
+  if (nextRelPath.toLowerCase() === state.relPath.toLowerCase()) return null
+  return { from: state.relPath, to: nextRelPath, title: nextTitle }
 }
 
 interface PlannedWrite {
@@ -962,13 +1028,17 @@ export async function flushVaultWrites(options?: FlushVaultWritesOptions): Promi
       }
     }
 
-    const texts: VaultWriteEntry[] = []
-    const planned: PlannedWrite[] = []
+    /**
+     * 先在**所有**文本计划之前把标题改名（issue #16）：
+     * 别处正文里的 `[[旧文件名]]` 要靠 `fileBaseOf()` 解析，它读的就是会话里的
+     * `state.relPath` —— 如果按批次边改边写，排在前面的引用会写回旧名。
+     */
+    const failedRenameKeys = new Set<string>()
     const moves: {
       key: string
       from: string
       to: string
-      kind: 'trash' | 'restore'
+      kind: 'trash' | 'restore' | 'rename'
       title: string
       actor: JournalActor
       /** 移动失败时把内存基准退回去（否则状态指向一个不存在的文件，下一次 flush 不会再试） */
@@ -976,6 +1046,62 @@ export async function flushVaultWrites(options?: FlushVaultWritesOptions): Promi
       /** 移动失败时把这一条重新排进队列，让「重试保存」真的会重跑这次移动 */
       requeue?: () => void
     }[] = []
+    for (const item of batch) {
+      if (!isCurrentQueue(session, generation)) break
+      const key = entityKey(item.table, item.id)
+      if (planningFailed.has(key)) continue
+      const row = batchRows.get(key)
+      const state = session.entries.get(key)
+      if (row === undefined) continue
+      const rename = planTitleRename(item.table, row, state, session)
+      if (rename === null || state === undefined) continue
+      const renameState = state
+      const from = rename.from
+      moves.push({
+        key,
+        from,
+        to: rename.to,
+        kind: 'rename',
+        title: rename.title,
+        actor: item.actor,
+        revert: () => {
+          renameState.relPath = from
+          session.byPath.delete(rename.to)
+          session.byPath.set(from, key)
+          session.occupied.delete(rename.to)
+          session.occupied.add(from)
+        },
+        requeue: () => requeueUnconfirmed(item, true),
+      })
+      session.byPath.delete(from)
+      session.byPath.set(rename.to, key)
+      session.occupied.delete(from)
+      session.occupied.add(rename.to)
+      state.relPath = rename.to
+    }
+
+    /**
+     * 改名先执行，再计划文本：
+     * - 成功 → 后面所有 `fileBaseOf()` 和写入都用新路径；
+     * - 失败 → 状态退回原路径、记入 `failedRenameKeys`，本轮不写这一条，
+     *   引用方也按旧路径生成，不会出现「引用指向新名、文件还在旧名」。
+     */
+    for (const move of moves) {
+      if (move.kind !== 'rename') continue
+      try {
+        await withTimeout(vaultFs.move(session.root, move.from, move.to), `移动 ${move.from}`)
+        report.resolvedPaths?.push(move.from, move.to)
+      } catch (err) {
+        move.revert?.()
+        move.requeue?.()
+        unconfirmed.delete(move.key)
+        failedRenameKeys.add(move.key)
+        report.errors.push({ relPath: move.from, message: err instanceof Error ? err.message : String(err) })
+      }
+    }
+
+    const texts: VaultWriteEntry[] = []
+    const planned: PlannedWrite[] = []
     const removals: { key: string; relPath: string; title: string; actor: JournalActor }[] = []
     /** 时间线：本轮真正写成功的改动 */
     const journalDrafts: JournalDraft[] = []
@@ -988,6 +1114,11 @@ export async function flushVaultWrites(options?: FlushVaultWritesOptions): Promi
       const state = session.entries.get(key)
       const row = batchRows.get(key)
       if (!isCurrentQueue(session, generation)) break
+      // 改名失败：这一条已回填队列，本轮不要往旧路径 / 新路径任何一边写内容
+      if (failedRenameKeys.has(key)) {
+        unconfirmed.delete(key)
+        continue
+      }
 
       // 项目元信息是单例特例
       if (kind === null) {
@@ -1074,6 +1205,9 @@ export async function flushVaultWrites(options?: FlushVaultWritesOptions): Promi
           if (reserved !== undefined) session.occupied.delete(reserved)
           reservedPaths.delete(key)
           unconfirmed.delete(key)
+          // 这条已经不存在了，别让旧的失败 / 冲突标记挂住状态栏
+          failedKeys.delete(key)
+          conflictedKeys.delete(key)
           continue
         }
         if (state.trashed) {
@@ -1086,6 +1220,8 @@ export async function flushVaultWrites(options?: FlushVaultWritesOptions): Promi
         session.occupied.delete(state.relPath)
         reservedPaths.delete(key)
         unconfirmed.delete(key)
+        failedKeys.delete(key)
+        conflictedKeys.delete(key)
         continue
       }
 
@@ -1183,6 +1319,8 @@ export async function flushVaultWrites(options?: FlushVaultWritesOptions): Promi
           reservedPaths.delete(key)
         }
         unconfirmed.delete(key)
+        failedKeys.delete(key)
+        conflictedKeys.delete(key)
         continue
       }
 
@@ -1199,6 +1337,9 @@ export async function flushVaultWrites(options?: FlushVaultWritesOptions): Promi
         continue
       }
       if (write === null) {
+        // 序列化判定「与磁盘无差异」：这一版已经不需要写，旧失败 / 冲突标记也该清掉
+        failedKeys.delete(key)
+        conflictedKeys.delete(key)
         unconfirmed.delete(key)
         continue
       }
@@ -1217,11 +1358,13 @@ export async function flushVaultWrites(options?: FlushVaultWritesOptions): Promi
 
     // 移动与删除先做：它们会改变后续路径占用
     for (const move of moves) {
+      // 改名在上面已经执行过了（它要先于文本计划），这里只剩回收站 / 还原
+      if (move.kind === 'rename') continue
       if (!isCurrentQueue(session, generation)) break
       try {
         await withTimeout(vaultFs.move(session.root, move.from, move.to), `移动 ${move.from}`)
         if (move.kind === 'trash') report.movedToTrash += 1
-        else report.restored += 1
+        else if (move.kind === 'restore') report.restored += 1
         report.resolvedPaths?.push(move.from, move.to)
         unconfirmed.delete(move.key)
         // 历史永远记「规范路径」：进回收站也记原标题，否则还原之后这段就查不到了

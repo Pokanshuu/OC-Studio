@@ -26,17 +26,35 @@ export function WindowControls() {
   useEffect(() => {
     if (typeof window === 'undefined' || !('__TAURI_INTERNALS__' in window)) return
     let unlisten: (() => void) | undefined
+    let disposed = false
+    let timer: ReturnType<typeof setTimeout> | null = null
 
     import('@tauri-apps/api/window').then(({ getCurrentWindow }) => {
       const aw = getCurrentWindow()
-      aw.isMaximized().then(setIsMaximized).catch(() => {})
-      aw.onResized(async () => {
-        const maximized = await aw.isMaximized()
-        setIsMaximized(maximized)
-      }).then((fn) => { unlisten = fn }).catch(() => {})
+      /** 每次 resize 都发 IPC 问「最大化了吗」会跟着拖动逐帧排队；停手 150ms 再问一次 */
+      const sync = (): void => {
+        void aw.isMaximized().then((maximized) => {
+          if (!disposed) setIsMaximized(maximized)
+        }).catch(() => {})
+      }
+      sync()
+      aw.onResized(() => {
+        if (timer !== null) clearTimeout(timer)
+        timer = setTimeout(() => {
+          timer = null
+          sync()
+        }, 150)
+      }).then((fn) => {
+        if (disposed) fn()
+        else unlisten = fn
+      }).catch(() => {})
     })
 
-    return () => { unlisten?.() }
+    return () => {
+      disposed = true
+      if (timer !== null) clearTimeout(timer)
+      unlisten?.()
+    }
   }, [])
 
   const run = (action: 'minimize' | 'toggle' | 'close') => {

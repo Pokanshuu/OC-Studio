@@ -9,10 +9,20 @@
  * 参数键 / 可选值 / 默认值来自 `lib/templates/params.ts`，这里只负责画。
  */
 import { useState } from 'react'
-import { Plus, SlidersHorizontal } from 'lucide-react'
+import { ChevronDown, ChevronUp, Plus, SlidersHorizontal, X } from 'lucide-react'
+import { useFieldConfig } from '@/lib/fields'
+import {
+  INFO_FIELD_TYPE_LABELS,
+  infoFieldColumnOf,
+  infoFieldLabelOf,
+  infoFieldTypeOf,
+  useInfoGroups,
+} from '@/lib/templates/info-groups'
+import { templateHostOf } from '@/lib/templates/support'
+import { RADAR_MAX_DIMENSIONS, RADAR_MIN_DIMENSIONS, radarDimensionsOf } from '@/lib/radar'
 import { toast } from 'sonner'
-import { templateParamsFor, type TemplateParamDef } from '@/lib/templates/params'
-import { createInfoGroup, selectableInfoGroups, useInfoGroups, type InfoGroup } from '@/lib/templates/info-groups'
+import { templateParamsFor, type TemplateParamDef, type TemplateParamValue } from '@/lib/templates/params'
+import { createInfoGroup, selectableInfoGroups, type InfoGroup } from '@/lib/templates/info-groups'
 import {
   createBodyGroup,
   selectableBodyGroups,
@@ -109,6 +119,145 @@ export function TemplateTextParamRow({
         aria-label={def.label}
         className={`${INPUT_LINE} max-w-[180px]`}
       />
+    </div>
+  )
+}
+
+/**
+ * 雷达图的维度选择（有序、最多 8 个）。
+ *
+ * 只列「数字自建字段」的候选：角色 / 事件的字段表里带 `key` 的自建字段，
+ * 笔记宿主则是模板选中的基本信息组件里的字段。值本身仍存在实体原有的 `custom` 上。
+ */
+export function TemplateRadarDimensions({
+  doc,
+  component,
+  onChange,
+}: {
+  doc: TemplateDoc
+  component: TemplateComponent
+  onChange: (next: string[]) => void
+}) {
+  const fieldConfig = useFieldConfig()
+  const groups = useInfoGroups()
+  const host = templateHostOf(doc.id)
+  const selected = radarDimensionsOf(component)
+
+  const available: { key: string; label: string; hint?: string }[] = (() => {
+    if (host === 'character') {
+      return fieldConfig.character.flatMap((field) =>
+        field.key === undefined
+          ? []
+          : [{ key: field.key, label: field.label, hint: field.type === 'number' ? '数字' : undefined }],
+      )
+    }
+    if (host !== 'note') return []
+    const info = doc.components.find((item) => item.id === 'info')
+    const groupId = typeof info?.params?.group === 'string' ? info.params.group.trim() : ''
+    const group = groups.find((item) => item.id === groupId)
+    if (group === undefined || (group.for !== undefined && group.for !== 'note')) return []
+    return group.fields
+      // 时间 / 结束时间 / 地点写的是实体列，不在 `custom` 里，不能当雷达维度
+      .filter((key) => infoFieldColumnOf(infoFieldTypeOf(group, key)) === undefined)
+      .map((key) => ({
+        key,
+        label: infoFieldLabelOf(group, key),
+        hint: INFO_FIELD_TYPE_LABELS[infoFieldTypeOf(group, key)],
+      }))
+  })()
+
+  const byKey = new Map(available.map((field) => [field.key, field]))
+  const add = (key: string): void => {
+    if (selected.includes(key) || selected.length >= RADAR_MAX_DIMENSIONS) return
+    onChange([...selected, key])
+  }
+  const move = (index: number, delta: number): void => {
+    const target = index + delta
+    if (target < 0 || target >= selected.length) return
+    const next = selected.slice()
+    const [item] = next.splice(index, 1)
+    next.splice(target, 0, item)
+    onChange(next)
+  }
+  const remove = (key: string): void => {
+    onChange(selected.filter((item) => item !== key))
+  }
+
+  return (
+    <div className="flex flex-col gap-2 border-b border-line px-3 py-2">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="text-ui text-ink">维度</span>
+        <span className="text-micro text-ink-faint">
+          {selected.length}/{RADAR_MAX_DIMENSIONS} · 至少 {RADAR_MIN_DIMENSIONS} 个
+        </span>
+      </div>
+
+      {selected.length === 0 ? (
+        <p className="text-caption text-ink-faint">还没选维度</p>
+      ) : (
+        <div className="flex flex-col rules-end">
+          {selected.map((key, index) => {
+            const field = byKey.get(key)
+            return (
+              <div key={key} className="row-rule flex items-center gap-1 py-1">
+                <span className="w-4 shrink-0 text-micro text-ink-faint tabular-nums">{index + 1}</span>
+                <span className="min-w-0 flex-1 truncate text-caption text-ink">
+                  {field?.label ?? `${key}（字段已不在）`}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => move(index, -1)}
+                  disabled={index === 0}
+                  aria-label={`上移 ${field?.label ?? key}`}
+                  className={`${ICON_BTN} disabled:opacity-30`}
+                >
+                  <ChevronUp size={13} strokeWidth={2} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => move(index, 1)}
+                  disabled={index === selected.length - 1}
+                  aria-label={`下移 ${field?.label ?? key}`}
+                  className={`${ICON_BTN} disabled:opacity-30`}
+                >
+                  <ChevronDown size={13} strokeWidth={2} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => remove(key)}
+                  aria-label={`移除 ${field?.label ?? key}`}
+                  className={`${ICON_BTN} hover:text-error`}
+                >
+                  <X size={13} strokeWidth={2} />
+                </button>
+              </div>
+            )
+          })}
+        </div>
+      )}
+
+      {available.filter((field) => !selected.includes(field.key)).length > 0 ? (
+        <div className="flex flex-wrap gap-1">
+          {available
+            .filter((field) => !selected.includes(field.key))
+            .map((field) => (
+              <button
+                key={field.key}
+                type="button"
+                onClick={() => add(field.key)}
+                disabled={selected.length >= RADAR_MAX_DIMENSIONS}
+                title={field.hint === undefined ? undefined : `字段类型：${field.hint}`}
+                className={`${CHIP} disabled:opacity-40`}
+              >
+                + {field.label}
+              </button>
+            ))}
+        </div>
+      ) : null}
+
+      {host === 'note' && available.length === 0 ? (
+        <p className="text-caption text-ink-faint">先在「基本信息」里选一个带字段的组件。</p>
+      ) : null}
     </div>
   )
 }
@@ -368,7 +517,7 @@ export function TemplateComponentParams({
 }: {
   doc: TemplateDoc
   component: TemplateComponent
-  onChange: (key: string, value: string | number | boolean) => void
+  onChange: (key: string, value: TemplateParamValue) => void
 }) {
   const defs = templateParamsFor(doc.id, component.id, doc)
   if (component.id === 'info') {
@@ -382,10 +531,18 @@ export function TemplateComponentParams({
   if (defs.length === 0) return null
   const choiceDefs = defs.filter((def) => def.kind === 'choice')
   const textDefs = defs.filter((def) => def.kind === 'text')
+  const dimensionDefs = defs.filter((def) => def.kind === 'fields')
   return (
     <div className="flex flex-col">
       {choiceDefs.length > 0 ? (
         <TemplateParamRow component={component} defs={choiceDefs} onChange={onChange} />
+      ) : null}
+      {dimensionDefs.length > 0 ? (
+        <TemplateRadarDimensions
+          doc={doc}
+          component={component}
+          onChange={(next) => onChange('dimensions', next)}
+        />
       ) : null}
       {textDefs.map((def) => (
         <TemplateTextParamRow

@@ -26,6 +26,7 @@ export type TemplateComponentId =
   | 'gallery'
   | 'portrait'
   | 'animation'
+  | 'radar'
   | 'summary'
   | 'body'
 

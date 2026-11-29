@@ -135,6 +135,44 @@ export const TEMPLATE_PARAM_SCHEMA: Partial<Record<TemplateComponentId, Template
       ],
     },
   ],
+  radar: [
+    {
+      key: 'view',
+      label: '默认视图',
+      kind: 'choice',
+      fallback: 'chart',
+      options: [
+        { value: 'chart', label: '图表' },
+        { value: 'table', label: '表格' },
+      ],
+    },
+    {
+      key: 'scale',
+      label: '刻度',
+      kind: 'choice',
+      fallback: 10,
+      options: [5, 10, 100].map((value) => ({ value, label: `0–${value}` })),
+    },
+    {
+      // 有序的字段键数组：顺序就是雷达图的轴顺序。值来自实体已有的数字自建字段，
+      // 不再存一份图表专用值（见 `docs/todo.md` 的 P1 雷达图）。
+      key: 'dimensions',
+      label: '维度',
+      kind: 'fields',
+      fallback: [],
+      options: [],
+    },
+    {
+      key: 'title',
+      label: '标题',
+      kind: 'choice',
+      fallback: true,
+      options: [
+        { value: true, label: '显示' },
+        { value: false, label: '隐藏' },
+      ],
+    },
+  ],
   summary: [
     {
       key: 'title',
@@ -163,7 +201,7 @@ const LABEL_PARAM: TemplateParamDef = {
 }
 
 // 有标题行的区块都能改文案；标签块固定叫「标签」，封面 / 头像 / 正文没有标题行。
-for (const id of ['relations', 'gallery', 'image', 'portrait', 'animation', 'summary'] as const) {
+for (const id of ['relations', 'gallery', 'image', 'portrait', 'animation', 'radar', 'summary'] as const) {
   const defs = TEMPLATE_PARAM_SCHEMA[id]
   if (defs !== undefined) defs.push({ ...LABEL_PARAM })
 }
@@ -191,6 +229,9 @@ export const TEMPLATE_PARAM_SUPPORT: Partial<Record<TemplateComponentId, string[
   // 立绘 / 动画是角色专属组件
   portrait: ['character'],
   animation: ['character'],
+  // 雷达图是**可选**组件：出厂模板不预置，用户能从编排层加进角色模板。
+  // 这里不登记 `character` 会让参数面板消失，所以由 `templateAcceptsParam` 特判。
+  // 任何笔记模板（含宠物 / 武器 / 自建）都通过 `TEMPLATE_PARAM_ANY_NOTE` 开放。
   gallery: ['character', 'event', 'country'],
   summary: ['event', 'character', 'country'],
 }
@@ -208,6 +249,7 @@ export const TEMPLATE_PARAM_ANY_NOTE: Partial<Record<TemplateComponentId, boolea
   relations: true,
   gallery: true,
   image: true,
+  radar: true,
   summary: true,
 }
 
@@ -218,6 +260,8 @@ export function templateAcceptsParam(
 ): boolean {
   const defs = TEMPLATE_PARAM_SCHEMA[componentId]
   if (!defs || defs.length === 0) return false
+  // 雷达图是可选组件，出厂角色模板不含它；用户加进来后参数必须可编。
+  if (componentId === 'radar' && templateId === 'character') return true
   const listed = TEMPLATE_PARAM_SUPPORT[componentId]?.includes(templateId) ?? false
   if (TEMPLATE_PARAM_ANY_NOTE[componentId]) {
     if (!doc) return listed

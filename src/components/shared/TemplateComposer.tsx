@@ -337,6 +337,7 @@ const PREVIEW_SAMPLE: Partial<Record<TemplateComponentId, string[]>> = {
   cover: ['（封面 / 头图）'],
   avatar: ['（头像）'],
   info: ['名称', '一句话'],
+  radar: ['雷达图（按真实字段绘制）'],
   relations: ['关系一行'],
   tags: ['标签'],
   image: ['图片'],
