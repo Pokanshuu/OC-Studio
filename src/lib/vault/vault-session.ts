@@ -1,4 +1,5 @@
 import type { VaultIndex, VaultStorableKind } from './types'
+import { PROJECT_META_REL_PATH } from './vault-marker'
 
 // ── 当前打开的 vault 会话 ───────────────────────────────────────────────
 // 会话 = 「磁盘上装载了什么」的内存镜像。写回逻辑靠它做两件事：
@@ -14,7 +15,7 @@ export type VaultTableName =
   | 'periods'
   | 'meta'
 
-/** 表名 → 实体类型；meta 是单例项目元信息，走标记文件而不是 .md */
+/** 表名 → 实体类型；meta 是单例项目元信息，盘上走标记文件（无标记库存 `.ocstudio/project.json`） */
 export const KIND_BY_TABLE: Record<VaultTableName, VaultStorableKind | null> = {
   characters: 'character',
   events: 'event',
@@ -75,6 +76,20 @@ export interface VaultTagMeta {
   dirty: boolean
 }
 
+/**
+ * 项目元信息文件（世界名称 / 简介 / 封面的第二个落点）。
+ *
+ * 只在**无标记库**上使用：外来 vault 的根目录不建 `oc-studio.json`，
+ * 这三项的盘上真源就是 `.ocstudio/project.json`（`vault-marker.ts` 的
+ * `PROJECT_META_REL_PATH`）。有标记时保持 `content: null` 且**从不读写**它
+ * —— 标记是唯一真源，避免两处漂移。
+ */
+export interface VaultProjectMeta {
+  relPath: string
+  /** 文件原文；null 表示还没建过 */
+  content: string | null
+}
+
 export interface VaultSession {
   root: string
   entries: Map<string, VaultEntryState>
@@ -91,6 +106,8 @@ export interface VaultSession {
   index: VaultIndex
   /** 标记文件；没建过则为 null（外来 vault 不会被自动写入标记） */
   marker: { relPath: string; content: string } | null
+  /** 无标记库的项目元信息文件；装载时读到过才有 content，有标记时始终为 null */
+  projectMeta: VaultProjectMeta
   tagMeta: VaultTagMeta
 }
 
@@ -119,6 +136,10 @@ export function createVaultSession(root: string): VaultSession {
     occupied: new Set(),
     index: { byKey: new Map(), byPath: new Map() },
     marker: null,
+    projectMeta: {
+      relPath: PROJECT_META_REL_PATH,
+      content: null,
+    },
     tagMeta: {
       relPath: TAG_META_REL_PATH,
       content: null,

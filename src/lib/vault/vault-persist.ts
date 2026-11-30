@@ -816,9 +816,15 @@ async function planTextWrite(
   }
 }
 
-/** 把项目元信息写进标记文件（只在标记文件已存在时写，不替外来 vault 创建它）
+/**
+ * 把项目元信息写进盘上真源。真源二选一，**同一个库只会有一个**：
+ * - 库根 `oc-studio.json`（标记文件）—— 显式「新建笔记库」的库；
+ * - `.ocstudio/project.json` —— 外来 vault（「打开本地文件夹」进来的）没有标记，
+ *   根目录保持干净，元信息落内部目录（2026-12-01 起）。
+ *   以前无标记时这一步直接「什么都不写、当已确认」，世界名称 / 简介 / 封面只活在
+ *   Dexie 里，切库回来就被扫描的文件夹名回落覆盖 —— 用户实测的回退 bug。
  *
- * 返回 `true` = 这一版已经确认（写成功 / 本来就不需要写 / 没有标记文件）；
+ * 返回 `true` = 这一版已经确认（写成功 / 本来就不需要写 / 没有值得落盘的内容）；
  * `false` = **未确认**，调用方必须把任务留在队列里重试（Q06）。
  */
 async function flushProjectMeta(
@@ -828,17 +834,25 @@ async function flushProjectMeta(
   const session = getVaultSession()
   if (session === null) return false
   const marker = session.marker
-  if (marker === null) return true
+  /** 有标记：标记的原文是基线；无标记：project.json 的原文（还没建过就是 null） */
+  const previous = marker !== null ? marker.content : session.projectMeta.content
+  const relPath = marker !== null ? marker.relPath : session.projectMeta.relPath
+  const isFirstWrite = previous === null
 
   let parsed: Record<string, unknown> = {}
-  try {
-    const value: unknown = JSON.parse(marker.content)
-    if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
-      parsed = value as Record<string, unknown>
+  if (previous !== null) {
+    try {
+      const value: unknown = JSON.parse(previous)
+      if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+        parsed = value as Record<string, unknown>
+      }
+    } catch {
+      report.errors.push({
+        relPath,
+        message: marker !== null ? '标记文件不是合法 JSON，已跳过写入' : 'project.json 不是合法 JSON，已跳过写入',
+      })
+      return false
     }
-  } catch {
-    report.errors.push({ relPath: marker.relPath, message: '标记文件不是合法 JSON，已跳过写入' })
-    return false
   }
 
   const project = {
@@ -849,26 +863,42 @@ async function flushProjectMeta(
   }
   const next = { ...parsed, app: 'oc-studio', schemaVersion: 1, project }
   const content = `${JSON.stringify(next, null, 2)}\n`
-  if (content === marker.content) return true
+
+  // 无标记且三件套全空、文件还没建过：没有值得落盘的内容（装载时反正回落文件夹名），
+  // 不为空值建文件。有标记时 previous 恒非 null，走不到这条。
+  if (isFirstWrite && row.worldName === '' && row.tagline === '' && row.coverUrl === '') {
+    return true
+  }
+  if (previous !== null && content === previous) return true
+
+  // 外来 vault 的真源在 .ocstudio/ 里：目录可能还不存在（同 flushTagMeta 的做法）
+  if (marker === null) {
+    try {
+      await withTimeout(vaultFs.mkdir(session.root, '.ocstudio'), '创建 .ocstudio')
+    } catch {
+      // 目录已存在
+    }
+  }
 
   const results = await withTimeout(
     vaultFs.writeTexts(session.root, [
-      { relPath: marker.relPath, content, expectedMtimeMs: undefined },
+      { relPath, content, expectedMtimeMs: undefined },
     ]),
-    '写入 oc-studio.json',
+    marker !== null ? '写入 oc-studio.json' : '写入 .ocstudio/project.json',
   )
   const result = results[0]
   if (result === undefined) {
-    report.errors.push({ relPath: marker.relPath, message: '写盘回执缺失' })
+    report.errors.push({ relPath, message: '写盘回执缺失' })
     return false
   }
   if (!result.ok) {
-    report.errors.push({ relPath: marker.relPath, message: result.error ?? '写入失败' })
+    report.errors.push({ relPath, message: result.error ?? '写入失败' })
     return false
   }
-  session.marker = { relPath: marker.relPath, content }
+  if (marker !== null) session.marker = { relPath, content }
+  else session.projectMeta = { relPath, content }
   report.written += 1
-  report.resolvedPaths?.push(marker.relPath)
+  report.resolvedPaths?.push(relPath)
   return true
 }
 
