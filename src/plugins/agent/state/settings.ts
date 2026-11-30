@@ -44,6 +44,8 @@ export const DEFAULT_SETTINGS: Settings = {
     showTokenRing: true,
     sendKey: 'enter',
     density: 'comfortable',
+    // 时间上下文默认开：关闭时请求逐字节与旧版一致（docs/43 §53.15.1）
+    timeAwareness: true,
     lastConversationId: null,
   },
   systemPrompt: '',

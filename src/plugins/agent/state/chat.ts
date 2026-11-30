@@ -40,14 +40,22 @@ import {
 } from '@/plugins/agent/core/agent/loop'
 import {
   agentEnvironment,
+  buildCapabilityNote,
   buildSystemPrompt,
   compactSystemPrompt,
   titleSystemPrompt,
 } from '@/plugins/agent/core/agent/prompt'
-import { parseToolArgs, toOpenAiTools, toolsFor, type ToolSpec } from '@/plugins/agent/core/agent/tools'
+import {
+  parseToolArgs,
+  toOpenAiTools,
+  TOOL_NAMES,
+  toolsFor,
+  type ToolSpec,
+} from '@/plugins/agent/core/agent/tools'
 import { chatCompletionsUrl, headersFor } from '@/plugins/agent/core/provider'
 import { activePath, siblingsOf } from '@/plugins/agent/core/messageTree'
 import { orderedOutgoingMessages } from '@/plugins/agent/core/requestOrdering'
+import { buildTimeContextNote, collectTimeFacts } from '@/plugins/agent/core/timeFacts'
 import { debounce, newId, throttle } from '@/plugins/agent/core/util'
 import { estimateTokensOfAll } from '@/plugins/agent/core/tokenEstimate'
 import { useSettingsStore } from './settings'
@@ -213,7 +221,6 @@ function systemPromptFor(
     workspaceName: workspace ? (workspace.split(/[\\/]/).filter(Boolean).pop() ?? null) : null,
     toolNames: filterAgentTools(toolsFor(settings.agent.enabledTools)).map((tool) => tool.name),
     platform: navigator.userAgent.includes('Windows') ? 'Windows' : navigator.platform,
-    date: new Date().toISOString().slice(0, 10),
     // 创作 / 扮演才用得上；AGENT 的 buildSystemPrompt 会忽略它
     writingSkills: settings.writingSkills,
   } as const
@@ -316,7 +323,11 @@ export const useChatStore = create<ChatStore>((set, get) => {
   }
 
   /** One assistant turn: build → stream → (tools) → finalise. */
-  async function generate(assistantId: string, conversationId: string): Promise<void> {
+  async function generate(
+    assistantId: string,
+    conversationId: string,
+    previousMessageAt: number | null = null,
+  ): Promise<void> {
     const settings = useSettingsStore.getState().settings
     const conversation = get().conversations.find((c) => c.id === conversationId)
     if (!conversation) return
@@ -367,6 +378,39 @@ export const useChatStore = create<ChatStore>((set, get) => {
       ]),
     })
     for (const message of outgoing) history.push(...messageToOut(message))
+
+    /** 尾部注记的公共落点：插在最新 user 消息之前（docs/43 位置③）。 */
+    const insertBeforeLastUser = (content: string) => {
+      for (let i = history.length - 1; i >= 0; i -= 1) {
+        if (history[i].role === 'user') {
+          history.splice(i, 0, { role: 'system', content })
+          return
+        }
+      }
+    }
+
+    // 时间上下文（对齐 Simple Chat docs/43）：本轮现算一次、整轮 Agent loop 冻结；
+    // 以一条 system 消息插在最新 user 之前（尾部注记，位置①会毁前缀缓存）。
+    // 开关关闭或没有可信时间戳 → 空串 → 不插入，请求与旧版逐字节一致。
+    if (settings.ui.timeAwareness) {
+      const language = resolveLang(settings.ui.language)
+      const note = buildTimeContextNote(
+        collectTimeFacts(previousMessageAt, conversation.createdAt),
+        language === 'zh',
+      )
+      if (note) insertBeforeLastUser(note)
+    }
+
+    // 能力快照（docs/35 §6）：本轮哪些工具可用、哪些不可用，并声明覆盖历史发言。
+    // 只在 AGENT 模式注入；工具清单本轮冻结（settings 只在 generate 开头读一次），
+    // 快照与请求里的 tools 列表永远一致。runAgentLoop 第一行就 `[...history]`
+    // 拷贝（`core/agent/loop.ts`），loop 内改动不回写，这里装配一次即冻结。
+    if (isAgent) {
+      const language = resolveLang(settings.ui.language)
+      const available = tools.map((tool) => tool.name)
+      const disabled = TOOL_NAMES.filter((name) => !available.includes(name))
+      insertBeforeLastUser(buildCapabilityNote(available, disabled, language))
+    }
 
     const controller = new AbortController()
     abort = controller
@@ -822,6 +866,8 @@ export const useChatStore = create<ChatStore>((set, get) => {
       }
       const path = pathOf(get().allMessages)
       const parentId = path.length > 0 ? path[path.length - 1].id : ''
+      // 时间注记的「距上一条消息」：本轮新 user 落库之前最后一条已完成消息（docs/43 §53.6.5）
+      const previousMessageAt = path.length > 0 ? path[path.length - 1].createdAt : null
 
       const userRow = await cmd.appendMessage({
         conversationId: conversation.id,
@@ -852,7 +898,7 @@ export const useChatStore = create<ChatStore>((set, get) => {
       draftPersist.flush()
 
       try {
-        await generate(assistant.id, conversation.id)
+        await generate(assistant.id, conversation.id, previousMessageAt)
       } catch (error) {
         // generate 在进入循环**之前**也可能抛（拼提示词、读库、落消息）。
         // 那些路径不归它内部的 try 管，异常若漏到这里，`streamingMessageId`
@@ -903,6 +949,10 @@ export const useChatStore = create<ChatStore>((set, get) => {
       const target = get().allMessages.find((m) => m.id === assistantId)
       if (!target) return
 
+      // 被替换的那条（旧助手回复）不算「上一条」：语义是距上次对话多久
+      const previousMessageAt = pathOf(get().allMessages).filter((m) => m.id !== assistantId)
+        .slice(-1)[0]?.createdAt ?? null
+
       const settings = useSettingsStore.getState().settings
       const row = await cmd.appendMessage({
         conversationId,
@@ -918,7 +968,7 @@ export const useChatStore = create<ChatStore>((set, get) => {
       await reload()
       set({ streamingMessageId: row.id, streamStartedAt: Date.now() })
       try {
-        await generate(row.id, conversationId)
+        await generate(row.id, conversationId, previousMessageAt)
       } catch (error) {
         get().failTurn(row.id, error)
       }
@@ -939,6 +989,10 @@ export const useChatStore = create<ChatStore>((set, get) => {
 
       const target = get().allMessages.find((m) => m.id === userId)
       if (!target) return
+
+      // 被编辑替换的旧 user 版本不算「上一条」：取它之前的最后一条已完成消息
+      const previousMessageAt = pathOf(get().allMessages).filter((m) => m.id !== userId)
+        .slice(-1)[0]?.createdAt ?? null
 
       const settings = useSettingsStore.getState().settings
       // Editing creates a *new user version* under the same parent: the old
@@ -964,7 +1018,7 @@ export const useChatStore = create<ChatStore>((set, get) => {
       await reload()
       set({ streamingMessageId: assistantRow.id, streamStartedAt: Date.now() })
       try {
-        await generate(assistantRow.id, conversationId)
+        await generate(assistantRow.id, conversationId, previousMessageAt)
       } catch (error) {
         get().failTurn(assistantRow.id, error)
       }

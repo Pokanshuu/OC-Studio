@@ -422,7 +422,6 @@ function PromptsSection() {
         : null,
       toolNames: toolsFor(settings.agent.enabledTools).map((tool) => tool.name),
       platform: navigator.userAgent.includes('Windows') ? 'Windows' : navigator.platform,
-      date: new Date().toISOString().slice(0, 10),
     }),
     [lang, settings.agent.workspace, settings.agent.enabledTools],
   )
@@ -711,9 +710,20 @@ function AgentTab() {
           />
         </Field>
 
+        {/* 时间感知影响所有模式的请求（generate() 里注入），是模型行为开关，
+            所以放在 Agent 行为区最显眼的位置，而不是外观页。 */}
+        <FieldRow label={t('settings.timeAwareness')} hint={t('settings.timeAwarenessHint')}>
+          <Switch
+            checked={settings.ui.timeAwareness}
+            onChange={(next) =>
+              patch((current) => ({ ...current, ui: { ...current.ui, timeAwareness: next } }))
+            }
+          />
+        </FieldRow>
+
         <FieldRow
           label={t('settings.autoTitle')}
-          
+
         >
           <Switch
             checked={settings.autoTitle}

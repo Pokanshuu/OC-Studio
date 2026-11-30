@@ -190,6 +190,11 @@ export interface UiSettings {
   showTokenRing: boolean
   sendKey: 'enter' | 'ctrlEnter'
   density: 'comfortable' | 'compact'
+  /**
+   * 每轮在请求尾部注入时间上下文（日期、时刻、时区、距上一条消息）。
+   * 关闭 = 请求与旧版逐字节一致。见 `core/timeFacts.ts` 与上游 docs/43。
+   */
+  timeAwareness: boolean
   /** Reopened on launch; `null` = start on a blank new conversation. */
   lastConversationId: string | null
 }
