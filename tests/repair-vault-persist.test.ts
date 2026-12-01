@@ -146,6 +146,8 @@ beforeEach(() => {
   resetVaultWriteState()
   setVaultSession(createVaultSession('memory-only'))
   h.fs.mkdir.mockResolvedValue(undefined)
+  // 标题改名会走 vault_move；测试默认「移动成功」，需要验证失败时再 mockRejectedValueOnce
+  h.fs.move.mockResolvedValue(undefined)
   h.fs.writeTexts.mockImplementation(async (_root: string, entries: { relPath: string; content: string }[]) =>
     entries.map((entry) => {
       h.files.set(entry.relPath, entry.content)
@@ -281,6 +283,30 @@ describe('F01 同批新建的路径唯一性', () => {
 
     const [updated] = texts()
     expect(updated.createOnly).toBe(false)
+    // 文件名仍由旧标题派生 → 跟着搬，再写到新路径（issue #16）
+    expect(h.fs.move).toHaveBeenCalledWith(
+      'memory-only',
+      '世界观/测试笔记.md',
+      '世界观/改过的标题.md',
+    )
+    expect(updated.relPath).toBe('世界观/改过的标题.md')
+  })
+
+  it('用户手动改过文件名：标题变化不搬文件，只写回原路径', async () => {
+    h.rows.worldEntries.set(1, note(1, '旧标题'))
+    const session = getVaultSession()
+    if (session === null) throw new Error('会话未建立')
+    session.entries.set(
+      'worldEntries:1',
+      entryState(row(h.rows.worldEntries, 1), '世界观/我自己起的名字.md', { title: '旧标题' }),
+    )
+    h.rows.worldEntries.set(1, note(1, '新标题'))
+    markVaultDirty('worldEntries', 1)
+
+    await drainVaultWrites()
+
+    expect(h.fs.move).not.toHaveBeenCalled()
+    expect(texts()[0]?.relPath).toBe('世界观/我自己起的名字.md')
   })
 })
 

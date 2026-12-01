@@ -118,7 +118,7 @@ check('E · 目标被删时保留名字且不可跳转', e.manual.length === 1 &
       {
         type: 'paragraph',
         content: [
-          { type: 'wikiLink', attrs: { id: '1', label: '示例词条：转弯' } },
+          { type: 'wikiLink', attrs: { id: '1', label: '示例词条：转弯', raw: '旧文件名|示例词条：转弯' } },
           { type: 'mention', attrs: { id: '1', entityType: 'character', label: '示例角色A' } },
           { type: 'mention', attrs: { id: '1', entityType: 'event', label: '同名事件' } },
         ],
@@ -132,8 +132,9 @@ check('E · 目标被删时保留名字且不可跳转', e.manual.length === 1 &
   check('角色改名：同 id 的事件提及不动', attrs[2].attrs.label === '同名事件')
 
   const renamedNote = retitleOneRef(doc, 'world', 1, '示例词条：改了')
-  const noteAttrs = (renamedNote?.content as Array<{ content: Array<{ attrs: { label: string } }> }>)[0].content
+  const noteAttrs = (renamedNote?.content as Array<{ content: Array<{ attrs: { label: string; raw?: string } }> }>)[0].content
   check('笔记改名：只改 wikiLink', noteAttrs[0].attrs.label === '示例词条：改了' && noteAttrs[1].attrs.label === '示例角色A')
+  check('笔记改名：旧 raw 丢掉，让序列化按新文件名重写', noteAttrs[0].attrs.raw === undefined)
   check('没有该类型的引用 → 不改并返回 null', retitleOneRef(doc, 'country', 1, '某国') === null)
   check('hasRef 按类型判断', hasRef(doc, 'world', 1) && !hasRef(doc, 'country', 1))
 }

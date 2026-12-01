@@ -30,6 +30,7 @@ import { normalizeRelationArrow, normalizeRelationColor } from '@/lib/relation-c
 import { noteAliases, noteTitle, toNote } from './note'
 import { normalizeLinkKey, stripOrderPrefix } from './wikilink'
 import { customFieldKeys } from './vault-field-keys'
+import { parseProjectMetaContent } from './vault-marker'
 import type {
   LinkResolution,
   LoadedEntity,
@@ -764,22 +765,6 @@ interface MarkerData {
 }
 
 function parseMarker(marker: string | null): MarkerData | null {
-  if (marker === null) return null
-  try {
-    const parsed: unknown = JSON.parse(marker)
-    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return null
-    const record = parsed as Record<string, unknown>
-    const project = (record.project ?? {}) as Record<string, unknown>
-    return {
-      worldName: str(project.worldName) ?? str(record.worldName),
-      tagline: str(project.tagline) ?? str(record.tagline),
-      cover: str(project.cover) ?? str(record.cover),
-    }
-  } catch {
-    return null
-  }
-}
-
-function str(value: unknown): string | undefined {
-  return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined
+  // 标记文件与 `.ocstudio/project.json` 同形，解析共用一份（见 vault-marker.ts）
+  return parseProjectMetaContent(marker)
 }

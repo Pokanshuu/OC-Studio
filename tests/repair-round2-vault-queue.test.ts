@@ -366,8 +366,48 @@ describe('Q06 项目元信息失败可重试', () => {
     expect(h.files.get('oc-studio.json')).toContain('新世界')
   })
 
-  it('没有标记文件时不建文件，也不留任务', async () => {
+  it('没有标记文件：根目录不建标记，真源落 .ocstudio/project.json', async () => {
     h.rows.meta.set(1, { id: 1, worldName: '新世界', tagline: '', coverUrl: '' })
+    markVaultDirty('meta', 1)
+
+    const report = await drainVaultWrites()
+
+    expect(report.written).toBe(1)
+    expect(report.errors).toEqual([])
+    expect(currentStatus().pending).toBe(0)
+    // 外来 vault 的根目录保持干净：绝不写 oc-studio.json
+    expect(h.files.has('oc-studio.json')).toBe(false)
+    const project = h.files.get('.ocstudio/project.json')
+    expect(project).toContain('新世界')
+    // 会话记住了真源原文：下一次 flush 拿它做幂等比较
+    expect(getVaultSession()?.projectMeta.content).toBe(project)
+  })
+
+  it('project.json 内容没变不重写；再改名字写出新内容', async () => {
+    const session = getVaultSession()
+    if (session === null) throw new Error('会话未建立')
+    // 基线带尾换行（和写入器产出的字节一致），否则首次 flush 会做一次规范化重写
+    session.projectMeta.content = `${JSON.stringify({
+      app: 'oc-studio',
+      schemaVersion: 1,
+      project: { worldName: '旧世界', tagline: '', cover: '' },
+    }, null, 2)}\n`
+    h.rows.meta.set(1, { id: 1, worldName: '旧世界', tagline: '', coverUrl: '' })
+    markVaultDirty('meta', 1)
+
+    const unchanged = await drainVaultWrites()
+    expect(unchanged.written).toBe(0)
+    expect(h.fs.writeTexts).not.toHaveBeenCalled()
+
+    h.rows.meta.set(1, { id: 1, worldName: '改名后的世界', tagline: '', coverUrl: '' })
+    markVaultDirty('meta', 1)
+    const changed = await drainVaultWrites()
+    expect(changed.written).toBe(1)
+    expect(h.files.get('.ocstudio/project.json')).toContain('改名后的世界')
+  })
+
+  it('没有标记且三件套全空：不为空值建文件', async () => {
+    h.rows.meta.set(1, { id: 1, worldName: '', tagline: '', coverUrl: '' })
     markVaultDirty('meta', 1)
 
     const report = await drainVaultWrites()
@@ -375,7 +415,7 @@ describe('Q06 项目元信息失败可重试', () => {
     expect(report.written).toBe(0)
     expect(report.errors).toEqual([])
     expect(currentStatus().pending).toBe(0)
-    expect(h.files.has('oc-studio.json')).toBe(false)
+    expect(h.files.has('.ocstudio/project.json')).toBe(false)
   })
 
   it('tags.json 空回执同样不能确认：留下 dirty 并报错，重试成功后才清', async () => {

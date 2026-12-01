@@ -14,7 +14,10 @@ import type { Character, Country, Event, WorldEntry } from '@/types'
 import { plainTextOf } from '@/lib/export/site/render'
 import { findTemplateByName, getTemplates, loadTemplates } from '@/lib/templates/store'
 import { getCategories, loadCategories } from '@/lib/categories/store'
-import type { PosterData, PosterField, PosterRelation } from './types'
+import { getFieldConfig } from '@/lib/fields/store'
+import { getInfoGroups, infoFieldLabelOf, loadInfoGroups } from '@/lib/templates/info-groups'
+import { parseRadarValue, radarDimensionLabel, radarDimensionsOf, radarScaleOf } from '@/lib/radar'
+import type { PosterData, PosterField, PosterRadar, PosterRelation } from './types'
 import { isCodexEntry } from '@/lib/entry-kinds'
 
 export type PosterSubjectKind = 'character' | 'event' | 'country' | 'world'
@@ -113,6 +116,59 @@ function uniqueImages(values: (string | undefined)[]): string[] {
   return out
 }
 
+/** 某个模板里的雷达图 → 海报数据；没配维度 / 少于 3 个就不打印 */
+function radarOf(
+  component: ReturnType<typeof getTemplates>[number]['components'][number] | undefined,
+  values: Record<string, string> | undefined,
+  labels: Record<string, string>,
+): PosterRadar | undefined {
+  if (component === undefined) return undefined
+  const dimensions = radarDimensionsOf(component)
+  if (dimensions.length < 3) return undefined
+  return {
+    max: radarScaleOf(component),
+    points: dimensions.map((spec) => ({
+      label: radarDimensionLabel(spec, labels[spec.field]),
+      value: parseRadarValue(values?.[spec.field] ?? ''),
+    })),
+  }
+}
+
+function characterRadar(character: Character): PosterRadar | undefined {
+  const component = getTemplates()
+    .find((doc) => doc.id === 'character')
+    ?.components.find((item) => item.id === 'radar' && item.enabled)
+  const labels = Object.fromEntries(
+    getFieldConfig().character
+      .filter((field) => field.key !== undefined)
+      .map((field) => [field.key as string, field.label]),
+  )
+  return radarOf(component, character.custom, labels)
+}
+
+/** 笔记的单篇模板解析与编辑器 / 导出同一套：单篇覆盖 → 分类绑定 → 内置词条 */
+function templateOfEntry(entry: WorldEntry) {
+  const direct = (entry.template ?? '').trim()
+  if (direct !== '') return findTemplateByName(direct)
+  const category = getCategories().find((item) => item.name === entry.category || item.id === entry.category)
+  if (category !== undefined) return findTemplateByName(category.template)
+  return findTemplateByName('词条') ?? getTemplates().find((doc) => doc.id === 'entry')
+}
+
+function entryRadar(entry: WorldEntry): PosterRadar | undefined {
+  const doc = templateOfEntry(entry)
+  const component = doc?.components.find((item) => item.id === 'radar' && item.enabled)
+  if (component === undefined) return undefined
+  const info = doc?.components.find((item) => item.id === 'info')
+  const groupId = typeof info?.params?.group === 'string' ? info.params.group.trim() : ''
+  const group = getInfoGroups().find((item) => item.id === groupId)
+  const labels: Record<string, string> = {}
+  if (group !== undefined) {
+    for (const key of group.fields) labels[key] = infoFieldLabelOf(group, key)
+  }
+  return radarOf(component, entry.custom, labels)
+}
+
 function characterData(character: Character, countries: Country[]): PosterData {
   const fields: PosterField[] = []
   pushField(fields, '种族', character.race)
@@ -142,6 +198,7 @@ function characterData(character: Character, countries: Country[]): PosterData {
     cover,
     aliases: character.aliases,
     fields,
+    radar: characterRadar(character),
     tags: [],
     summary: text(character.bio),
     body: bodyText(character.document, character.lifeStory),
@@ -265,6 +322,7 @@ function worldData(
     cover: entry.cover,
     aliases: entry.aliases ?? [],
     fields,
+    radar: entryRadar(entry),
     tags: [],
     summary: text(entry.summary ?? ''),
     body: bodyText(worldBodyOf(entry), ''),
@@ -297,7 +355,7 @@ async function collectData(): Promise<{
 
 /** 可选对象列表（按最近编辑排序），四种实体各一组。 */
 export async function listPosterSubjects(): Promise<Record<PosterSubjectKind, PosterSubject[]>> {
-  await Promise.all([loadTemplates(), loadCategories()])
+  await Promise.all([loadTemplates(), loadCategories(), loadInfoGroups()])
   const { characters, events, countries, entries } = await collectData()
 
   const toSubjects = <T extends { id: number; updatedAt: number }>(
@@ -342,7 +400,7 @@ export async function listPosterSubjects(): Promise<Record<PosterSubjectKind, Po
 
 /** 取一张海报的完整数据；对象不存在返回 null。 */
 export async function loadPosterSubject(kind: PosterSubjectKind, id: number): Promise<PosterSubjectBundle | null> {
-  await Promise.all([loadTemplates(), loadCategories()])
+  await Promise.all([loadTemplates(), loadCategories(), loadInfoGroups()])
   const data = await collectData()
 
   const withTags = async (poster: PosterData, ids: number[] | undefined, subject: PosterSubject): Promise<PosterSubjectBundle> => ({

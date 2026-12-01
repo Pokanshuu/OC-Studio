@@ -16,7 +16,7 @@ import { toast } from 'sonner'
 import { templateParamsFor, type TemplateParamDef } from '@/lib/templates/params'
 import { setTemplateComponentParams, useTemplates } from '@/lib/templates/store'
 import { COMPONENT_BY_ID } from '@/lib/templates/registry'
-import { TemplateTextParamRow } from '@/components/shared/TemplateParams'
+import { TemplateRadarDimensions, TemplateTextParamRow } from '@/components/shared/TemplateParams'
 import type { TemplateComponentId, TemplateDoc } from '@/lib/templates/types'
 import { CHIP, CHIP_ON, ICON_BTN } from '@/lib/ui-tokens'
 
@@ -134,8 +134,24 @@ export function TemplateParamPanel({
           ))}
         {active.doc.components
           .filter((component) => component.id === componentId)
-          .flatMap((component) =>
-            active.defs
+          .flatMap((component) => [
+            ...(componentId === 'radar' && active.defs.some((def) => def.kind === 'dimensions')
+              ? [
+                  <TemplateRadarDimensions
+                    key={`${active.doc.id}-dimensions`}
+                    doc={active.doc}
+                    component={component}
+                    onChange={(next) => {
+                      void setTemplateComponentParams(active.doc.id, componentId, { dimensions: next }).catch(
+                        (err: unknown) => {
+                          toast.error('参数保存失败', { description: err instanceof Error ? err.message : String(err) })
+                        },
+                      )
+                    }}
+                  />,
+                ]
+              : []),
+            ...active.defs
               .filter((def) => def.kind === 'text')
               .map((def) => (
                 <TemplateTextParamRow
@@ -151,7 +167,7 @@ export function TemplateParamPanel({
                   }}
                 />
               )),
-          )}
+          ])}
       </div>
     </div>
   )

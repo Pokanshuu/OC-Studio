@@ -6,7 +6,7 @@ import { resolveImageUrl, saveBlobToDiskOrToast } from '@/lib/image-service'
 import { convertHeifToJpeg } from '@/lib/image-heif'
 import { useMediaDownload } from '@/lib/use-media-download'
 import { useMediaMenu } from '@/lib/use-media-menu'
-import { ImageCropper } from './ImageCropper'
+import { COVER_CROP_RATIOS, ImageCropper } from './ImageCropper'
 import { FullscreenViewer } from './FullscreenViewer'
 import { MediaContextMenu, type MediaMenuItem } from './MediaContextMenu'
 import { OverlayIconButton } from './OverlayIconButton'
@@ -235,6 +235,8 @@ export function ImageUploader({
           open={cropperOpen}
           src={rawFileUrl}
           aspect={effectiveCropAspect}
+          // 3:2 的封面类槽位给多种规格；头像 / 竖版封面保持原来的单一比例
+          ratios={Math.abs(effectiveCropAspect - 3 / 2) < 0.001 ? COVER_CROP_RATIOS : undefined}
           shape={effectiveCropShape}
           loading={converting}
           onComplete={handleCropComplete}

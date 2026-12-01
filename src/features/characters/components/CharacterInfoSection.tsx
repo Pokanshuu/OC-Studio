@@ -103,6 +103,7 @@ export function CharacterInfoSection({
           <span className={FIELD_LABEL}>{field.label}</span>
           <input
             type="text"
+            inputMode={field.type === 'number' ? 'decimal' : undefined}
             value={form.custom[key] ?? ''}
             onChange={(e) => form.setCustomValue(key, e.target.value)}
             className={FIELD_INPUT}

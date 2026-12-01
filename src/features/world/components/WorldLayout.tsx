@@ -30,6 +30,7 @@ import { filterEntriesWithAncestors } from './world-content-utils'
 import { useMobilePageHeader } from '@/components/layout/MobilePageHeaderContext'
 import { useMobileNavigation } from '@/components/layout/MobileNavigationContext'
 import { notifyDataUpdated } from '@/lib/data-events'
+import { useEditor } from '@/components/layout/EditorContext'
 
 interface WorldLayoutProps {
   onMentionClick?: (id: string, entityType?: string) => void
@@ -77,6 +78,20 @@ export function WorldLayout({ onMentionClick, onCharacterCount, selectedEntryId,
   }, [])
 
   const { entry: currentEntry } = useEntry(selectedId)
+  const { setEditing, clearEditing } = useEditor()
+
+  /**
+   * 词条也要登记成「当前编辑器」，否则 `useEditorDirty('world', …)` 的
+   * dirty 不会进全局状态栏 —— 正文防抖期间左边却显示「已同步」（issue #15）。
+   */
+  useEffect(() => {
+    if (selectedId === null) {
+      clearEditing()
+      return
+    }
+    setEditing('world', selectedId)
+    return () => clearEditing()
+  }, [selectedId, setEditing, clearEditing])
 
   // 模板解析顺序：单篇覆盖（模板:）→ 分类绑定 → 内置词条模板。
   // 单篇覆盖只认「按篇候选」（`perNoteTemplateByName`）：实体模板 / 旧脏值一律忽略。

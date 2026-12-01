@@ -2,7 +2,8 @@
 
 import { useDelayedFlag } from '@/lib/use-delayed-flag'
 
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Save } from 'lucide-react'
 import type { Editor } from '@tiptap/core'
 import { EntityDocumentBody } from '@/components/editor/EntityDocumentBody'
@@ -36,7 +37,26 @@ interface CharacterEditorProps {
   onWikiLinkClick?: (id: string) => void
 }
 
-export function CharacterEditor({ editCharacterId, onBack, onCreate, onNavigateToCharacter, onNavigateToCountry, onNavigateToWorld, onMentionClick, onCharacterCount, onWikiLinkClick }: CharacterEditorProps) {
+/**
+ * 角色编辑器。
+ *
+ * **外壳与左列表不随 `character.id` 重挂**（2026-11-29）：以前整个编辑器按 id 加
+ * `key`，在左列表点另一个角色时连列表本身一起卸载 —— 搜索词、分组折叠、滚动位置
+ * 全部归零，角色一多就表现为「左边目录整个刷新」。现在只有真正持有表单状态的
+ * `CharacterEditorSession` 按 id 重挂：壳与列表留在原处，会话通过 Portal 把
+ * 保存 / 历史 / 导出按钮投进壳的页头槽位。
+ */
+export function CharacterEditor({
+  editCharacterId,
+  onBack,
+  onCreate,
+  onNavigateToCharacter,
+  onNavigateToCountry,
+  onNavigateToWorld,
+  onMentionClick,
+  onCharacterCount,
+  onWikiLinkClick,
+}: CharacterEditorProps) {
   const { character, loading, error, refresh } = useCharacter(editCharacterId)
   const { updateCharacter } = useUpdateCharacter()
 
@@ -73,8 +93,7 @@ export function CharacterEditor({ editCharacterId, onBack, onCreate, onNavigateT
   }
 
   return (
-    <CharacterEditorInner
-      key={character.id}
+    <CharacterEditorWorkspace
       character={character}
       onBack={onBack}
       onCreate={onCreate}
@@ -91,18 +110,7 @@ export function CharacterEditor({ editCharacterId, onBack, onCreate, onNavigateT
   )
 }
 
-function CharacterEditorInner({
-  character,
-  onBack,
-  onCreate,
-  onSave,
-  onNavigateToCharacter,
-  onNavigateToCountry,
-  onNavigateToWorld,
-  onMentionClick,
-  onCharacterCount,
-  onWikiLinkClick,
-}: {
+interface CharacterEditorWorkspaceProps {
   character: Character
   onBack: () => void
   onCreate?: () => void
@@ -113,21 +121,113 @@ function CharacterEditorInner({
   onMentionClick?: (id: string, entityType?: string) => void
   onCharacterCount?: (count: number) => void
   onWikiLinkClick?: (id: string) => void
+}
+
+/**
+ * 稳定的壳：左列表、收起状态、页头槽位、正文编辑器实例都在这里，
+ * 只有会话（表单状态 + 正文）按角色 id 重挂。
+ */
+function CharacterEditorWorkspace({
+  character,
+  onBack,
+  onCreate,
+  onSave,
+  onNavigateToCharacter,
+  onNavigateToCountry,
+  onNavigateToWorld,
+  onMentionClick,
+  onCharacterCount,
+  onWikiLinkClick,
+}: CharacterEditorWorkspaceProps) {
+  const { isMobile } = useDevice()
+  const [listOpen, setListOpen] = useState(!isMobile)
+  /**
+   * 正文编辑器实例连同「它属于哪个角色」一起存：切角色时旧实例的清理 callback
+   * 可能晚一拍，单存 `Editor` 会让新会话短暂拿到已经销毁的实例。
+   */
+  const [bodyEditor, setBodyEditor] = useState<{ characterId: number; editor: Editor } | null>(null)
+  const activeBodyEditor = bodyEditor !== null && bodyEditor.characterId === character.id ? bodyEditor.editor : null
+  const handleBodyEditor = useCallback(
+    (editor: Editor | null) => {
+      const ownerId = character.id
+      setBodyEditor((previous) => {
+        // 旧会话卸载时的 null 只清自己那条，不能把新会话刚挂上的实例摘掉
+        if (editor === null) return previous?.characterId === ownerId ? null : previous
+        return { characterId: ownerId, editor }
+      })
+    },
+    [character.id],
+  )
+  /** Portal 的目标：`EntityEditorShell` 页头右侧的容器 */
+  const [actionsHost, setActionsHost] = useState<HTMLDivElement | null>(null)
+
+  return (
+    <EntityEditorShell
+      title="编辑角色"
+      onBack={onBack}
+      listOpen={listOpen}
+      onToggleList={() => setListOpen((open) => !open)}
+      list={
+        <CharacterEditorList
+          currentId={character.id}
+          onSelect={onNavigateToCharacter}
+          onCollapse={() => setListOpen(false)}
+          onCreate={onCreate}
+        />
+      }
+      editor={activeBodyEditor}
+      headerRight={<div ref={setActionsHost} className="flex items-center gap-1" />}
+    >
+      <CharacterEditorSession
+        key={character.id}
+        character={character}
+        actionsHost={actionsHost}
+        bodyEditor={activeBodyEditor}
+        onBodyEditor={handleBodyEditor}
+        onSave={onSave}
+        onNavigateToCharacter={onNavigateToCharacter}
+        onNavigateToCountry={onNavigateToCountry}
+        onNavigateToWorld={onNavigateToWorld}
+        onMentionClick={onMentionClick}
+        onCharacterCount={onCharacterCount}
+        onWikiLinkClick={onWikiLinkClick}
+      />
+    </EntityEditorShell>
+  )
+}
+
+function CharacterEditorSession({
+  character,
+  actionsHost,
+  bodyEditor,
+  onBodyEditor,
+  onSave,
+  onNavigateToCharacter,
+  onNavigateToCountry,
+  onNavigateToWorld,
+  onMentionClick,
+  onCharacterCount,
+  onWikiLinkClick,
+}: Omit<CharacterEditorWorkspaceProps, 'onBack' | 'onCreate'> & {
+  actionsHost: HTMLDivElement | null
+  bodyEditor: Editor | null
+  onBodyEditor: (editor: Editor | null) => void
 }) {
   const form = useCharacterForm(character, onSave)
   const { handleSave, docDirty } = form
-  const { isMobile } = useDevice()
-  const [listOpen, setListOpen] = useState(!isMobile)
-  const [bodyEditor, setBodyEditor] = useState<Editor | null>(null)
   const desiredLayout = useEditorLayout()
   const [layout, setLayout] = useState<'multi' | 'full'>(desiredLayout)
+
+  // 会话重挂时先把旧 TipTap 实例从页头工具条上摘掉，等新实例 ready 再挂回去
+  useEffect(() => {
+    return () => onBodyEditor(null)
+  }, [onBodyEditor])
 
   // 保存函数身份会随表单变化；用 ref 拿最新值，避免 auto-save effect 被反复触发。
   const saveRef = useRef(handleSave)
   useEffect(() => {
     saveRef.current = handleSave
   }, [handleSave])
-
 
   // 布局实时跟随设置/窗口；正文有未保存改动时先自动保存，再切布局（切布局会重挂 TipTap）。
   useEffect(() => {
@@ -173,7 +273,7 @@ function CharacterEditorInner({
   )
 
   const handleBodyReady = (editor: Editor) => {
-    setBodyEditor(editor)
+    onBodyEditor(editor)
     form.handleDocReady(editor)
   }
 
@@ -192,22 +292,8 @@ function CharacterEditorInner({
   )
 
   return (
-    <EntityEditorShell
-      title="编辑角色"
-      onBack={onBack}
-      listOpen={listOpen}
-      onToggleList={() => setListOpen((open) => !open)}
-      list={
-        <CharacterEditorList
-          currentId={character.id}
-          onSelect={onNavigateToCharacter}
-          onCollapse={() => setListOpen(false)}
-          onCreate={onCreate}
-        />
-      }
-      editor={bodyEditor}
-      headerRight={headerActions}
-    >
+    <>
+      {actionsHost ? createPortal(headerActions, actionsHost) : null}
       {layout === 'multi' ? (
         <EditorSplitPane
           meta={
@@ -239,7 +325,7 @@ function CharacterEditorInner({
           </div>
         </div>
       )}
-    </EntityEditorShell>
+    </>
   )
 }
 

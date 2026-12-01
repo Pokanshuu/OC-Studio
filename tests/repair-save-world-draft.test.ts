@@ -107,7 +107,7 @@ afterEach(async () => {
   vi.useRealTimers()
 })
 
-async function mountDraft(onReady: (draft: Draft) => void): Promise<void> {
+async function mountDraft(onReady: (draft: Draft) => void, settle = true): Promise<void> {
   let draft: Draft | null = null
   const refresh = vi.fn()
   function Probe() {
@@ -129,10 +129,12 @@ async function mountDraft(onReady: (draft: Draft) => void): Promise<void> {
     root?.render(React.createElement(Probe))
   })
   if (draft === null) throw new Error('draft 未挂载')
-  await act(async () => {
-    // 装载后有 300ms 静默期（防「刚 setContent 就被当成用户编辑」）
-    await vi.advanceTimersByTimeAsync(400)
-  })
+  if (settle) {
+    await act(async () => {
+      // 装载后有 300ms 静默期（防「刚 setContent 就被当成用户编辑」）
+      await vi.advanceTimersByTimeAsync(400)
+    })
+  }
   onReady(draft)
 }
 
@@ -179,6 +181,37 @@ describe('useWorldEntryDraft', () => {
     expect(mocks.saveEntryContent.mock.calls.length).toBeGreaterThanOrEqual(3)
     const lastCall = mocks.saveEntryContent.mock.calls.at(-1)
     expect(lastCall?.[2]).toEqual(docA())
+  })
+
+  test('装载静默期里的输入不会被吞掉：静默期结束补一次保存', async () => {
+    let draft: Draft | null = null
+    let current: Record<string, unknown> = { type: 'doc', content: [] }
+
+    // 不推进 400ms：编辑器 ready 后仍处在静默期
+    await mountDraft((value) => {
+      draft = value
+    }, false)
+
+    const editor = fakeEditor(() => current)
+    await act(async () => {
+      draft?.handleEditorReady(editor)
+    })
+    // 用户在静默期里输入：此时不能立刻写，但静默期结束必须补上
+    current = docB()
+    await act(async () => {
+      draft?.handleContentChange('<p>B</p>')
+    })
+    expect(mocks.saveEntryContent).not.toHaveBeenCalled()
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(400)
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1100)
+    })
+
+    expect(mocks.saveEntryContent).toHaveBeenCalledTimes(1)
+    expect(mocks.saveEntryContent.mock.calls[0]?.[2]).toEqual(docB())
   })
 
   test('await 期间的新草稿保留，下一轮写入新版本（旧版本不会覆盖新版本）', async () => {

@@ -21,7 +21,7 @@ export type TemplateHost = 'character' | 'event' | 'country' | 'note'
 /** 实体宿主：只列它们真有强类型列的组件（不存在的连「添加」入口都不给） */
 export const WIRED_BY_TEMPLATE: Record<string, TemplateComponentId[]> = {
   // 角色：封面 / 头像 / 名称+字段 / 立绘 / 关系 / 标签 / 相册 / 简介 / 动画 / 正文
-  character: ['cover', 'avatar', 'info', 'portrait', 'relations', 'tags', 'gallery', 'summary', 'animation', 'body'],
+  character: ['cover', 'avatar', 'info', 'radar', 'portrait', 'relations', 'tags', 'gallery', 'summary', 'animation', 'body'],
   // 事件：封面 / 基本信息（含时间 / 结束时间 / 地点字段行）/ 简介 / 关系 / 标签 / 图片 / 正文
   event: ['cover', 'info', 'summary', 'relations', 'tags', 'gallery', 'body'],
   // 国家：封面 + 旗帜 / 头像（旗帜）/ 名称 / 关系 / 标签 / 画廊 / 简介 / 正文

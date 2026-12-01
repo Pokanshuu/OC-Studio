@@ -8,14 +8,20 @@
  */
 import { isNoteTemplate } from './note'
 import { templateHostOf } from './support'
-import type { TemplateComponent, TemplateComponentId, TemplateDoc } from './types'
+import type {
+  RadarDimensionSpec,
+  TemplateComponent,
+  TemplateComponentId,
+  TemplateDoc,
+  TemplateParamValue,
+} from './types'
+
+export type { TemplateParamValue } from './types'
 
 export interface TemplateParamOption {
   value: string | number | boolean
   label: string
 }
-
-export type TemplateParamValue = string | number | boolean | string[]
 
 export interface TemplateParamDef {
   key: string
@@ -24,9 +30,10 @@ export interface TemplateParamDef {
    * `choice` = 行内分段按钮；
    * `group` = 选中的基本信息组件 id（值域是用户数据，不在这里枚举）；
    * `fields` = 字符串数组（旧的内联字段表，只读兼容）；
+   * `dimensions` = 雷达图维度（`{ field, label? }[]`，字段 + 轴名 + 顺序）；
    * `text` = 自由文本（正文预设的 Markdown。编辑器是独立配置面，不进编排行）
    */
-  kind: 'choice' | 'group' | 'fields' | 'text'
+  kind: 'choice' | 'group' | 'fields' | 'dimensions' | 'text'
   /** 没写 / 写坏时的默认值（渲染器必须按同一个默认值走） */
   fallback: TemplateParamValue
   /** `choice` 的可选值；`fields` 为空 */
@@ -135,6 +142,44 @@ export const TEMPLATE_PARAM_SCHEMA: Partial<Record<TemplateComponentId, Template
       ],
     },
   ],
+  radar: [
+    {
+      key: 'view',
+      label: '默认视图',
+      kind: 'choice',
+      fallback: 'chart',
+      options: [
+        { value: 'chart', label: '图表' },
+        { value: 'table', label: '表格' },
+      ],
+    },
+    {
+      key: 'scale',
+      label: '刻度',
+      kind: 'choice',
+      fallback: 10,
+      options: [5, 10, 100].map((value) => ({ value, label: `0–${value}` })),
+    },
+    {
+      // 有序维度：`{ field, label? }`。`field` 绑实体已有的数字自建字段，
+      // `label` 是这张图里的轴名（空 = 用字段显示名）；值仍不另存。
+      key: 'dimensions',
+      label: '维度',
+      kind: 'dimensions',
+      fallback: [],
+      options: [],
+    },
+    {
+      key: 'title',
+      label: '标题',
+      kind: 'choice',
+      fallback: true,
+      options: [
+        { value: true, label: '显示' },
+        { value: false, label: '隐藏' },
+      ],
+    },
+  ],
   summary: [
     {
       key: 'title',
@@ -163,7 +208,7 @@ const LABEL_PARAM: TemplateParamDef = {
 }
 
 // 有标题行的区块都能改文案；标签块固定叫「标签」，封面 / 头像 / 正文没有标题行。
-for (const id of ['relations', 'gallery', 'image', 'portrait', 'animation', 'summary'] as const) {
+for (const id of ['relations', 'gallery', 'image', 'portrait', 'animation', 'radar', 'summary'] as const) {
   const defs = TEMPLATE_PARAM_SCHEMA[id]
   if (defs !== undefined) defs.push({ ...LABEL_PARAM })
 }
@@ -191,6 +236,9 @@ export const TEMPLATE_PARAM_SUPPORT: Partial<Record<TemplateComponentId, string[
   // 立绘 / 动画是角色专属组件
   portrait: ['character'],
   animation: ['character'],
+  // 雷达图是**可选**组件：出厂模板不预置，用户能从编排层加进角色模板。
+  // 这里不登记 `character` 会让参数面板消失，所以由 `templateAcceptsParam` 特判。
+  // 任何笔记模板（含宠物 / 武器 / 自建）都通过 `TEMPLATE_PARAM_ANY_NOTE` 开放。
   gallery: ['character', 'event', 'country'],
   summary: ['event', 'character', 'country'],
 }
@@ -208,6 +256,7 @@ export const TEMPLATE_PARAM_ANY_NOTE: Partial<Record<TemplateComponentId, boolea
   relations: true,
   gallery: true,
   image: true,
+  radar: true,
   summary: true,
 }
 
@@ -218,6 +267,8 @@ export function templateAcceptsParam(
 ): boolean {
   const defs = TEMPLATE_PARAM_SCHEMA[componentId]
   if (!defs || defs.length === 0) return false
+  // 雷达图是可选组件，出厂角色模板不含它；用户加进来后参数必须可编。
+  if (componentId === 'radar' && templateId === 'character') return true
   const listed = TEMPLATE_PARAM_SUPPORT[componentId]?.includes(templateId) ?? false
   if (TEMPLATE_PARAM_ANY_NOTE[componentId]) {
     if (!doc) return listed
@@ -250,6 +301,11 @@ export function componentParam(component: TemplateComponent | undefined, key: st
 export function componentParam(component: TemplateComponent | undefined, key: string, fallback: number): number
 export function componentParam(component: TemplateComponent | undefined, key: string, fallback: string): string
 export function componentParam(component: TemplateComponent | undefined, key: string, fallback: string[]): string[]
+export function componentParam(
+  component: TemplateComponent | undefined,
+  key: string,
+  fallback: RadarDimensionSpec[],
+): RadarDimensionSpec[]
 export function componentParam(
   component: TemplateComponent | undefined,
   key: string,
@@ -288,6 +344,44 @@ export function validateTemplateParams(doc: TemplateDoc): string[] {
             : typeof value === 'string'
         if (!valid) {
           errors.push(`「${doc.name}」的「${component.id}.${key}」必须是字段名数组`)
+        }
+        continue
+      }
+      if (def.kind === 'dimensions') {
+        // 旧模板还可能有逗号串；读取侧会归一化，这里也放行
+        const list: unknown = typeof value === 'string' ? value.split(/[,，、]/) : value
+        if (!Array.isArray(list)) {
+          errors.push(`「${doc.name}」的「${component.id}.${key}」必须是维度数组`)
+          continue
+        }
+        const seen = new Set<string>()
+        for (const item of list) {
+          const record =
+            typeof item === 'object' && item !== null
+              ? (item as { field?: unknown; label?: unknown })
+              : null
+          const field =
+            typeof item === 'string'
+              ? item.trim()
+              : typeof record?.field === 'string'
+                ? record.field.trim()
+                : ''
+          const label = typeof record?.label === 'string' ? record.label.trim() : ''
+          if (field === '') {
+            errors.push(`「${doc.name}」的「${component.id}.${key}」里有空字段`)
+            continue
+          }
+          if (seen.has(field)) {
+            errors.push(`「${doc.name}」的「${component.id}.${key}」重复字段：${field}`)
+            continue
+          }
+          seen.add(field)
+          if (label.length > 24) {
+            errors.push(`「${doc.name}」的「${component.id}.${key}.${field}」轴名太长`)
+          }
+        }
+        if (list.length > 8) {
+          errors.push(`「${doc.name}」的「${component.id}.${key}」最多 8 个维度`)
         }
         continue
       }

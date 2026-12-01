@@ -23,6 +23,7 @@ import {
   type PosterOptions,
   type PosterTone,
 } from '@/lib/export/poster/types'
+import { RadarChart } from '@/components/shared/RadarChart'
 
 export type PosterFlowVariant = 'paper' | 'archive' | 'cinematic'
 
@@ -178,6 +179,33 @@ export function PosterFields({
           </span>
         </div>
       ))}
+    </div>
+  )
+}
+
+/** 海报上的雷达图：与编辑器 / 静态站同一份几何，深色底换浅色网格 */
+export function PosterRadar({ data, tone }: { data: PosterData; tone: PosterTone }) {
+  const radar = data.radar
+  if (radar === undefined || radar.points.length < 3) return null
+  const points = radar.points.map((point) => ({
+    key: point.label,
+    label: point.label,
+    raw: point.value === null ? '' : String(point.value),
+    value: point.value,
+  }))
+  const lineColor = tone === 'ink' ? 'var(--oc-paper-fixed)' : 'var(--oc-ink-fixed)'
+  return (
+    <div className="w-full" style={{ maxWidth: '15em' }}>
+      <RadarChart
+        points={points}
+        max={radar.max}
+        color="var(--oc-accent-1)"
+        lineColor={lineColor}
+        lineOpacity={tone === 'ink' ? 0.24 : 0.16}
+        labelColor={lineColor}
+        maxWidth="100%"
+        className="max-w-none"
+      />
     </div>
   )
 }
@@ -369,6 +397,9 @@ export function PosterFlow({
     switch (block) {
       case 'fields':
         items.push(<PosterFields key={block} data={data} tone={tone} align={align} columns={columns} variant={variant} maxFields={maxFields} />)
+        break
+      case 'radar':
+        items.push(<PosterRadar key={block} data={data} tone={tone} />)
         break
       case 'tags':
         items.push(<PosterTags key={block} data={data} tone={tone} variant={variant} />)

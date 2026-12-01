@@ -172,7 +172,7 @@ check('normalizeBlockOrder 补全', order.length === POSTER_BLOCK_IDS.length)
 check('normalizeBlockOrder 保序', order[0] === 'gallery' && order[1] === 'fields')
 
 const moved = moveBlock(DEFAULT_POSTER_BLOCK_ORDER, 'fields', 1)
-check('下移一位', moved[0] === 'tags' && moved[1] === 'fields')
+check('下移一位', moved[0] === 'radar' && moved[1] === 'fields')
 check('首位上移不越界', moveBlock(DEFAULT_POSTER_BLOCK_ORDER, 'fields', -1)[0] === 'fields')
 check(
   '末位下移不越界',
@@ -223,6 +223,20 @@ check('同版式不动', optionsForTemplate(toNoir, 'noir') === toNoir)
     (defaults.blockOrder ?? []).join(','),
   )
   check('没有模板时不给默认覆盖', Object.keys(posterTemplateDefaults('event', undefined)).length === 0)
+
+  // 雷达图是可选块：模板开了才默认勾上；默认选项里保持关闭，避免旧配置凭空多一块
+  check('海报默认：雷达图关闭', DEFAULT_POSTER_OPTIONS.showRadar === false)
+  const radarDefaults = posterTemplateDefaults('character', [
+    {
+      ...characterTemplate,
+      components: [
+        ...characterTemplate.components,
+        { id: 'radar', enabled: true, params: { dimensions: ['力量', '敏捷', '智力'], scale: 10 } },
+      ],
+    },
+  ])
+  check('海报默认：模板开了雷达图就勾上', radarDefaults.showRadar === true)
+  check('海报默认：雷达图进入块顺序', (radarDefaults.blockOrder ?? []).includes('radar'))
 }
 
 // ── 导出文件名的日期戳：本地时区，不是 UTC ──────────────────────────────

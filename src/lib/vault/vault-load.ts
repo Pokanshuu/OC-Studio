@@ -23,7 +23,7 @@ import {
 } from './vault-persist'
 import { applyTagMeta, parseTagMeta } from './vault-tags'
 import { applyDocumentBodies, documentOfEntity } from './markdown-bridge'
-import { MARKER_REL_PATH } from './vault-marker'
+import { MARKER_REL_PATH, PROJECT_META_REL_PATH, parseProjectMetaContent } from './vault-marker'
 import { normalizeRelPath } from './vault-paths'
 import {
   createVaultSession,
@@ -152,6 +152,7 @@ export async function readVault(root: string): Promise<VaultLoadResult> {
   for (const file of dto.files) session.occupied.add(normalizeRelPath(file.relPath))
   for (const path of dto.otherFiles) session.occupied.add(normalizeRelPath(path))
   session.occupied.add(TAG_META_REL_PATH)
+  session.occupied.add(PROJECT_META_REL_PATH)
 
   // 标签元数据：单独一个小文件，不在 .md 扫描范围内，另外读
   try {
@@ -163,6 +164,29 @@ export async function readVault(root: string): Promise<VaultLoadResult> {
     }
   } catch {
     // 读不到就当没有：标签颜色会回落到按名字派生的颜色
+  }
+
+  // 项目元信息的第二个落点（无标记库）：外来 vault 的根目录不建 oc-studio.json，
+  // 世界名称 / 简介 / 封面存 `.ocstudio/project.json`。有标记时**不读它** ——
+  // 标记是唯一真源，扫描已经用标记填好了这三个字段。
+  // 世界名称读不到（没建文件 / 坏 JSON / 值为空）就保留扫描的回落 —— 文件夹名。
+  if (dto.marker === null) {
+    try {
+      if (await vaultFs.exists(dto.root, PROJECT_META_REL_PATH)) {
+        const bytes = await vaultFs.readBytes(dto.root, PROJECT_META_REL_PATH)
+        const content = new TextDecoder('utf-8').decode(new Uint8Array(bytes))
+        session.projectMeta.content = content
+        const project = parseProjectMetaContent(content)
+        const metaEntity = scan.dataset.project?.entity
+        if (project !== null && metaEntity !== undefined) {
+          if (project.worldName !== undefined) metaEntity.worldName = project.worldName
+          metaEntity.tagline = project.tagline ?? ''
+          metaEntity.coverUrl = project.cover ?? ''
+        }
+      }
+    } catch {
+      // 读不到就当没有：世界名称回落到文件夹名
+    }
   }
 
   // 所有对 dataset 的加工必须在建会话**之前**完成：

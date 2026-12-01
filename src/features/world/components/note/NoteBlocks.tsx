@@ -25,7 +25,9 @@ import type {
   RelationRow,
   RelationTargetKind,
 } from '@/components/shared/relations/types'
-import { AvatarBlock, GalleryBlock, ImageBlock, SummaryBlock } from '@/components/shared/template-blocks'
+import { AvatarBlock, GalleryBlock, ImageBlock, RadarBlock, SummaryBlock } from '@/components/shared/template-blocks'
+import { radarDimensionLabel, radarDimensionsOf } from '@/lib/radar'
+import { useSettingsTrigger } from '@/components/layout/SettingsTriggerContext'
 import { updateEntry } from '../../services'
 import type { WorldFormData } from '../../types'
 import { useNoteLinks } from '../../hooks/useNoteLinks'
@@ -72,6 +74,85 @@ function useNoteWrite(entryId: number): (patch: Partial<WorldFormData>) => void 
     },
     [entryId],
   )
+}
+
+/**
+ * 笔记的自定义字段：**一份状态给两个组件用**。
+ *
+ * 「基本信息」与「雷达图」都读写 `WorldEntry.custom`；以前 WorldCustomFields 自己
+ * 持有一份 state，雷达图再持一份就必然打架（一边改了另一边不刷新）。现在提到
+ * NoteTemplateContent 这一层，表格 / 字段行共用同一个对象与同一条 700ms 防抖。
+ */
+export function useNoteCustomDraft(entry: WorldEntry): {
+  custom: Record<string, string>
+  change: (next: Record<string, string>) => void
+} {
+  const [custom, setCustom] = useState<Record<string, string>>(() => ({ ...(entry.custom ?? {}) }))
+  const pending = useRef<Record<string, string> | null>(null)
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const saved = useRef(JSON.stringify(entry.custom ?? {}))
+  const entryIdRef = useRef(entry.id)
+
+  const write = useCallback((next: Record<string, string>) => {
+    void updateEntry(entry.id, { custom: next })
+      .then(() => {
+        saved.current = JSON.stringify(next)
+      })
+      .catch(reportSaveError)
+  }, [entry.id])
+
+  const flush = useCallback(() => {
+    if (timer.current !== null) {
+      clearTimeout(timer.current)
+      timer.current = null
+    }
+    const next = pending.current
+    pending.current = null
+    if (next !== null) write(next)
+  }, [write])
+
+  const change = useCallback((next: Record<string, string>) => {
+    setCustom(next)
+    pending.current = next
+    if (timer.current !== null) clearTimeout(timer.current)
+    timer.current = setTimeout(() => {
+      timer.current = null
+      const pendingValue = pending.current
+      pending.current = null
+      if (pendingValue !== null) write(pendingValue)
+    }, 700)
+  }, [write])
+
+  // 切条目：先把上一条的半截草稿提交出去，再换基线（不能把 A 的字段写到 B 上）
+  useEffect(() => {
+    if (entryIdRef.current === entry.id) return
+    const previousId = entryIdRef.current
+    const leftover = pending.current
+    pending.current = null
+    if (timer.current !== null) {
+      clearTimeout(timer.current)
+      timer.current = null
+    }
+    if (leftover !== null) {
+      void updateEntry(previousId, { custom: leftover }).catch(reportSaveError)
+    }
+    entryIdRef.current = entry.id
+    saved.current = JSON.stringify(entry.custom ?? {})
+    setCustom({ ...(entry.custom ?? {}) })
+  }, [entry.id, entry.custom])
+
+  // 外部变化（撤销 / 另一处保存）回灌；本地还有未落盘草稿时不覆盖
+  useEffect(() => {
+    const external = JSON.stringify(entry.custom ?? {})
+    if (external === saved.current) return
+    if (pending.current !== null || timer.current !== null) return
+    saved.current = external
+    setCustom({ ...(entry.custom ?? {}) })
+  }, [entry.custom, entry.updatedAt])
+
+  useEffect(() => flush, [flush])
+
+  return { custom, change }
 }
 
 export function NoteAvatarBlock({ entry }: { entry: WorldEntry }) {
@@ -130,6 +211,44 @@ export function NoteImageBlock({
       showTitle={showTitle}
       title={componentLabel(component) || '图片'}
       width={width}
+    />
+  )
+}
+
+/**
+ * 雷达图（笔记宿主）：维度键 → `WorldEntry.custom` 的数值。
+ * 自定义字段的显示名来自模板选中的基本信息组件；没有别名时退回键名本身。
+ */
+export function NoteRadarBlock({
+  component,
+  template,
+  custom,
+  onCustomChange,
+  fieldLabels,
+}: {
+  component: TemplateComponent
+  template: TemplateDoc
+  custom: Record<string, string>
+  onCustomChange: (next: Record<string, string>) => void
+  fieldLabels?: Record<string, string>
+}) {
+  const { openSettings } = useSettingsTrigger()
+  const dimensions = radarDimensionsOf(component).map((spec) => ({
+    key: spec.field,
+    label: radarDimensionLabel(spec, fieldLabels?.[spec.field]),
+    raw: custom[spec.field] ?? '',
+  }))
+
+  const scale = Number(componentParam(component, 'scale', 10))
+  return (
+    <RadarBlock
+      dimensions={dimensions}
+      scale={Number.isFinite(scale) && scale > 0 ? scale : 10}
+      defaultView={componentParam(component, 'view', 'chart') === 'table' ? 'table' : 'chart'}
+      showTitle={componentParam(component, 'title', true) !== false}
+      title={componentLabel(component) || '能力图'}
+      onValueChange={(key, value) => onCustomChange({ ...custom, [key]: value })}
+      onConfigure={() => openSettings('world', 'templates', template.id)}
     />
   )
 }

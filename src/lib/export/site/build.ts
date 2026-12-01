@@ -9,6 +9,13 @@ import type { SiteTemplateId } from './template-types'
 import { componentLabel, componentParam } from '@/lib/templates/params'
 import type { TemplateComponentId, TemplateDoc } from '@/lib/templates/types'
 import type { FieldConfig } from '@/lib/fields/types'
+import {
+  parseRadarValue,
+  radarDimensionLabel,
+  radarDimensionsOf,
+  radarScaleOf,
+  radarSvgMarkup,
+} from '@/lib/radar'
 
 /** 展示站需要的全部数据（软删除的行由调用方过滤掉）。 */
 export interface SiteData {
@@ -236,6 +243,40 @@ export function buildSite(input: SiteData, options: BuildOptions): string {
   const fieldRow = (key: string, value: string): string =>
     value ? `<div class="field"><div class="key">${escapeHtml(key)}</div><div class="val">${value}</div></div>` : ''
 
+  /**
+   * 雷达图（静态站）：与应用内同一份维度 / 刻度 / 同一条几何。
+   * 维度少于 3 个不画（一张两点连线不是图表）；空值 / 越界在下方说明，不伪装成 0。
+   */
+  const radarChunk = (
+    component: TemplateDoc['components'][number] | undefined,
+    values: Record<string, string> | undefined,
+    labels: Record<string, string> | undefined,
+    heading: string | null,
+  ): string => {
+    if (component === undefined) return ''
+    const dimensions = radarDimensionsOf(component)
+    if (dimensions.length < 3) return ''
+    const max = radarScaleOf(component)
+    const points = dimensions.map((spec) => {
+      const raw = values?.[spec.field] ?? ''
+      return {
+        key: spec.field,
+        label: radarDimensionLabel(spec, labels?.[spec.field]),
+        raw,
+        value: parseRadarValue(raw),
+      }
+    })
+    const missing = points.filter((point) => point.value === null).length
+    const overflow = points.filter((point) => point.value !== null && point.value > max).length
+    const notes = [
+      missing > 0 ? `${missing} 个维度未填` : '',
+      overflow > 0 ? `${overflow} 个维度超出 0–${max}` : '',
+    ].filter(Boolean)
+    return `${heading === null ? '' : `<h2 class="section-title">${escapeHtml(heading)}</h2>`}
+      <div class="radar">${radarSvgMarkup(points, max)}</div>
+      ${notes.length > 0 ? `<p class="radar-note">${escapeHtml(notes.join('；'))}（图中未填按圆心、越界按上限）</p>` : ''}`
+  }
+
   const refLink = (kind: string, id: number, label: string): string => {
     const route = ROUTE_BY_KIND[kind] ?? 'world'
     return exists(kind, id)
@@ -407,15 +448,28 @@ export function buildSite(input: SiteData, options: BuildOptions): string {
         : '',
     ].join('')
 
+    const characterTemplate = options.templates?.find((item) => item.id === 'character')
+    const radarComponent = characterTemplate?.components.find(
+      (component) => component.id === 'radar' && component.enabled,
+    )
+    const radarLabels = Object.fromEntries(
+      (options.fields?.character ?? [])
+        .filter((field) => field.key !== undefined)
+        .map((field) => [field.key as string, field.label]),
+    )
+    const radarHeading = characterView.heading('radar', '能力图')
+    const radarBlockHtml = radarChunk(radarComponent, c.custom, radarLabels, radarHeading)
+
     const contentChunks = [
       { order: characterView.order('relations'), html: relationsChunk },
       { order: Math.min(characterView.order('gallery'), characterView.order('portrait')), html: galleryChunk },
+      { order: characterView.order('radar'), html: radarBlockHtml },
       { order: characterView.order('body'), html: doc(body) },
     ].filter((chunk) => chunk.html !== '')
 
     return `
       <a class="crumb" href="#/characters">← 角色</a>
-      ${img(c.headerUrl) ? `<img class="banner" src="${escapeHtml(img(c.headerUrl))}" alt="">` : ''}
+      ${characterView.enabled('cover') && img(c.headerUrl) ? `<img class="banner" src="${escapeHtml(img(c.headerUrl))}" alt="">` : ''}
       <div class="head">
         ${img(c.avatarUrl) ? `<img class="avatar" src="${escapeHtml(img(c.avatarUrl))}" alt="">` : ''}
         <div>
@@ -477,7 +531,7 @@ export function buildSite(input: SiteData, options: BuildOptions): string {
 
     return `
       <a class="crumb" href="#/events">← 事件</a>
-      ${img(e.headerUrl) ? `<img class="banner" src="${escapeHtml(img(e.headerUrl))}" alt="">` : ''}
+      ${eventView.enabled('cover') && img(e.headerUrl) ? `<img class="banner" src="${escapeHtml(img(e.headerUrl))}" alt="">` : ''}
       <h1 class="page-title">${escapeHtml(e.title || '未命名')}${e.isMajor ? ' ★' : ''}</h1>
       <div class="fields">
         ${timeShown ? fieldRow(timeField?.label ?? '时间', escapeHtml(timeLabel(e.time, e.endTime))) : ''}
@@ -556,7 +610,7 @@ export function buildSite(input: SiteData, options: BuildOptions): string {
 
     return `
       <a class="crumb" href="#/countries">← 国家</a>
-      ${img(c.headerUrl) ? `<img class="banner" src="${escapeHtml(img(c.headerUrl))}" alt="">` : ''}
+      ${countryView.enabled('cover') && img(c.headerUrl) ? `<img class="banner" src="${escapeHtml(img(c.headerUrl))}" alt="">` : ''}
       <div class="head">
         ${img(c.flagUrl) ? `<img class="avatar" src="${escapeHtml(img(c.flagUrl))}" alt="">` : ''}
         <div><h1 class="page-title">${escapeHtml(c.name || '未命名')}</h1>
@@ -581,14 +635,14 @@ export function buildSite(input: SiteData, options: BuildOptions): string {
   // 以前那个凭 `category` 自由文本分组的做法已经删了 —— 它跟树完全无关。
   const worldTree = buildEntryTree(data.worldEntries)
 
-  const entryViewFor = (entry: WorldEntry) =>
+  const entryTemplateFor = (entry: WorldEntry): TemplateDoc | undefined =>
     entry.template
-      ? siteTemplateViewOf(
-          options.templates?.find(
-            (doc) => doc.id === entry.template || doc.name === entry.template,
-          ),
+      ? options.templates?.find(
+          (doc) => doc.id === entry.template || doc.name === entry.template,
         )
-      : entryView
+      : options.templates?.find((doc) => doc.id === 'entry')
+
+  const entryViewFor = (entry: WorldEntry) => siteTemplateViewOf(entryTemplateFor(entry))
 
   const entryRow = (node: WorldTreeNode, depth: number): string => {
     const w = node.entry
@@ -677,9 +731,15 @@ export function buildSite(input: SiteData, options: BuildOptions): string {
             )
             .join('')}</div>`
         : ''
+    const wTemplate = entryTemplateFor(w)
+    const radarComponent = wTemplate?.components.find(
+      (component) => component.id === 'radar' && component.enabled,
+    )
+    const radarBlockHtml = radarChunk(radarComponent, w.custom, undefined, wView.heading('radar', '能力图'))
     const contentChunks = [
       { order: wView.order('body'), html: doc(hasRichText(w.document) ? w.document : w.content) },
       { order: wView.order('gallery'), html: galleryChunk },
+      { order: wView.order('radar'), html: radarBlockHtml },
     ].filter((chunk) => chunk.html !== '')
 
     return `

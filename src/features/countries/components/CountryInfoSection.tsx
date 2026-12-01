@@ -56,6 +56,7 @@ export function CountryInfoSection({
               <span className={FIELD_LABEL}>{field.label}</span>
               <input
                 type="text"
+                inputMode={field.type === 'number' ? 'decimal' : undefined}
                 value={values[key] ?? ''}
                 onChange={(event) => onChange(key, event.target.value)}
                 className={FIELD_INPUT}

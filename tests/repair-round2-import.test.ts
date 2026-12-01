@@ -877,3 +877,53 @@ describe('Q01/Q02 边界', () => {
     expect(docOf(entry)).toBeDefined()
   })
 })
+
+/* ══ 无标记库的项目元信息（.ocstudio/project.json）══════════════ */
+
+describe('Q07 · 无标记库装载时读 project.json，缺失回落文件夹名', () => {
+  it('project.json 在场：世界名称 / 简介 / 封面来自它，会话记下原文', async () => {
+    h.files.set(
+      '.ocstudio/project.json',
+      `${JSON.stringify(
+        {
+          app: 'oc-studio',
+          schemaVersion: 1,
+          project: { worldName: '艾瑟兰', tagline: '双月之地', cover: '封面/艾瑟兰.webp' },
+        },
+        null,
+        2,
+      )}\n`,
+    )
+
+    const loaded = await readVault('memory-only')
+
+    expect(loaded.scan.dataset.project?.entity.worldName).toBe('艾瑟兰')
+    expect(loaded.scan.dataset.project?.entity.tagline).toBe('双月之地')
+    expect(loaded.scan.dataset.project?.entity.coverUrl).toBe('封面/艾瑟兰.webp')
+    expect(loaded.session.projectMeta.content).not.toBeNull()
+  })
+
+  it('project.json 缺失：世界名称回落文件夹名，会话保持未建', async () => {
+    const fallback = await readVault('memory-only')
+
+    expect(fallback.scan.dataset.project?.entity.worldName).toBe('memory-only')
+    expect(fallback.session.projectMeta.content).toBeNull()
+  })
+
+  it('project.json 里名称为空串：同样回落文件夹名，简介 / 封面按文件为准', async () => {
+    h.files.set(
+      '.ocstudio/project.json',
+      `${JSON.stringify(
+        { app: 'oc-studio', schemaVersion: 1, project: { worldName: '', tagline: '只剩简介', cover: '' } },
+        null,
+        2,
+      )}\n`,
+    )
+
+    const loaded = await readVault('memory-only')
+
+    expect(loaded.scan.dataset.project?.entity.worldName).toBe('memory-only')
+    expect(loaded.scan.dataset.project?.entity.tagline).toBe('只剩简介')
+    expect(loaded.scan.dataset.project?.entity.coverUrl).toBe('')
+  })
+})

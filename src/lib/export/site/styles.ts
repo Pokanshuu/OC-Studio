@@ -169,6 +169,10 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 24px 0; }
 .gallery figcaption { font-size: 11px; color: var(--ink-faint); padding: 6px 8px; }
 
 /* ── 关系表 ───────────────────────────────────────────── */
+/* 雷达图：与应用内同一个 viewBox；颜色继承正文墨色，亮暗主题自动跟 */
+.radar { margin: 18px 0; }
+.radar-svg { display: block; width: 320px; max-width: 100%; height: auto; color: var(--ink); }
+.radar-note { margin: -6px 0 18px; font-size: 12px; color: var(--ink-faint); }
 .rel-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .rel-table th, .rel-table td { border-bottom: 1px solid var(--line); padding: 9px 6px; text-align: left; }
 .rel-table th { color: var(--ink-faint); font-weight: 500; font-size: 11px; letter-spacing: 0.05em; }

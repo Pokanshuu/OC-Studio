@@ -26,8 +26,10 @@ import {
   NoteAvatarBlock,
   NoteGalleryBlock,
   NoteImageBlock,
+  NoteRadarBlock,
   NoteRelationsBlock,
   NoteSummaryBlock,
+  useNoteCustomDraft,
 } from '@/features/world/components/note/NoteBlocks'
 
 export interface NoteTemplateContentProps {
@@ -85,6 +87,8 @@ export function NoteTemplateContent({
   const titleBlock = (
     <WorldTitleField title={title} onTitleChange={onTitleChange} placeholder={titlePlaceholder} />
   )
+  // 基本信息与雷达图共用同一份自定义字段：表格改了数值，字段行也要立刻变
+  const noteCustom = useNoteCustomDraft(entry)
 
   return (
     <>
@@ -116,8 +120,21 @@ export function NoteTemplateContent({
                     fieldKeys={fieldKeys}
                     fieldTypes={fieldTypes}
                     fieldLabels={fieldLabels}
+                    custom={noteCustom.custom}
+                    onCustomChange={noteCustom.change}
                   />
                 </div>
+              )
+            case 'radar':
+              return (
+                <NoteRadarBlock
+                  key={entry.id}
+                  component={component}
+                  template={template}
+                  custom={noteCustom.custom}
+                  onCustomChange={noteCustom.change}
+                  fieldLabels={fieldLabels}
+                />
               )
             case 'relations':
               return (

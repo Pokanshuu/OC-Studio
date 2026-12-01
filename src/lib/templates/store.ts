@@ -558,6 +558,23 @@ export function findTemplateByName(name: string): TemplateDoc | undefined {
 }
 
 /** React 侧读模板：先给缓存，装载完成后再刷新一次 */
+/**
+ * 某个模板里某个组件是否启用。
+ *
+ * 列表卡片不是模板渲染循环的一部分，但它的「封面」来自同一个组件开关：
+ * 用户在模板里移除了「封面」，列表卡却继续显示旧头图，就会像「删了没生效」。
+ * 没有模板（脚本 / 首次装载）时按启用处理，保持旧行为。
+ */
+export function useTemplateComponentEnabled(
+  templateId: string,
+  componentId: TemplateComponentId,
+): boolean {
+  const { templates } = useTemplates()
+  const doc = templates.find((item) => item.id === templateId)
+  if (doc === undefined) return true
+  return doc.components.some((component) => component.id === componentId && component.enabled)
+}
+
 export function useTemplates(): { templates: TemplateDoc[]; loading: boolean; error: string | null } {
   const [snapshot, setSnapshot] = useState<TemplateDoc[]>(() => cache)
   const [pending, setPending] = useState(!loaded)
