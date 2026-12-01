@@ -34,13 +34,6 @@ tauri-plugin-clipboard-manager = "2.3.2"
 # 窗口位置 / 尺寸 / 最大化状态记忆（可见性由我们自己控制，见 lib.rs 的 StateFlags）
 tauri-plugin-window-state = "2"
 
-# 只 Windows 用：关掉 WebView2 的浏览器加速键（F5 / Ctrl+R / Ctrl+P …）。
-# 版本必须与 Tauri 依赖树里 wry 用的那份一致（Cargo.lock：webview2-com 0.39.1 / windows-core 0.62），
-# 否则 `cast` 用到的 `Interface` trait 来自另一个 crate 版本，编译期就不认。
-[target.'cfg(windows)'.dependencies]
-webview2-com = "0.39"
-windows-core = "0.62"
-
 # ── 助手插件（照 Simple-Agent 的清单原样引）──────────────────────────────
 tauri-plugin-opener = "2"
 tokio = { version = "1", features = [
@@ -67,4 +60,16 @@ regex = "1"
 walkdir = "2"
 base64 = "0.23"
 percent-encoding = "2"
+
+# 只 Windows 用：关掉 WebView2 的浏览器加速键（F5 / Ctrl+R / Ctrl+P …）。
+# 版本必须与 Tauri 依赖树里 wry 用的那份一致（Cargo.lock：webview2-com 0.39.1 / windows-core 0.62），
+# 否则 `cast` 用到的 `Interface` trait 来自另一个 crate 版本，编译期就不认。
+#
+# 这一节必须放在**所有普通依赖之后**：`[target.'cfg(windows)'.dependencies]` 之后
+# 的每一行都只对 Windows 生效。之前它被插在助手插件那一段前面，macOS 上
+# `reqwest` / `tokio` / `rusqlite` / `tauri-plugin-opener` 全都变成了 Windows 专属，
+# `cargo check` 在 mac 上直接 81 个错（Windows 上完全看不出来）。
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
+windows-core = "0.62"
 
