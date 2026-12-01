@@ -165,7 +165,9 @@ fn display_rel(root: &Path, path: &Path) -> String {
         .replace('\\', "/")
 }
 
-/// 实体笔记（`.md`）与 `.ocstudio/` 内部配置禁止原始文件工具直接写。
+/// 库内**所有** `.md`（实体笔记在内；README 这类随库文件一并拦 —— 规则是
+/// 「原始文件工具不碰任何 .md」，宁严勿漏，不是「只不碰实体」）与
+/// `.ocstudio/` 内部配置禁止原始文件工具直接写。
 ///
 /// 这是产品边界的原生兜底：渲染层已经拦过一次，但旧前端 / 重放的历史调用
 /// 仍可能直接打 `run_tool`。路径只做词法识别（绝对路径、`..` 由
@@ -188,7 +190,7 @@ fn is_protected_entity_rel(rel: &str) -> bool {
     segments.iter().any(|segment| *segment == ".ocstudio")
 }
 
-const ENTITY_WRITE_DENIED: &str = "实体笔记（.md）和 .ocstudio 内部配置只能通过 library_* 工具写入；\
+const ENTITY_WRITE_DENIED: &str = "库里的 .md（实体笔记在内）和 .ocstudio 内部配置只能通过 library_* 工具写入；\
 原始文件工具不能修改它们。要改条目请用 library_set_fields / library_set_body / library_rename。";
 
 fn reject_entity_write(rel: &str) -> Result<(), String> {
@@ -1059,7 +1061,7 @@ mod tests {
     }
 
     #[test]
-    fn entity_write_guard_catches_markdown_and_internal_config() {
+    fn library_write_guard_catches_all_markdown_and_internal_config() {
         assert!(is_protected_entity_rel("角色/林知遥.md"));
         assert!(is_protected_entity_rel("角色/林知遥.MD"));
         assert!(is_protected_entity_rel(".ocstudio/tags.json"));
@@ -1072,12 +1074,12 @@ mod tests {
     }
 
     #[test]
-    fn write_file_rejects_entity_markdown_and_does_not_create_its_folder() {
+    fn write_file_rejects_library_markdown_and_does_not_create_its_folder() {
         let ws = Workspace::new();
         let root = canonical_root(ws.path()).unwrap();
 
         let markdown = write_file(&root, &json!({ "path": "角色/林知遥.md", "content": "x" }));
-        assert!(markdown.is_err(), "实体 .md 必须被拒绝");
+        assert!(markdown.is_err(), "库内 .md 必须被拒绝");
         assert!(!ws.root.join("角色").exists(), "拒绝前不能创建目标目录");
 
         let internal = write_file(&root, &json!({ "path": ".ocstudio/tags.json", "content": "{}" }));
@@ -1095,14 +1097,14 @@ mod tests {
     }
 
     #[test]
-    fn edit_file_rejects_entity_markdown() {
+    fn edit_file_rejects_library_markdown() {
         let ws = Workspace::new();
         let root = canonical_root(ws.path()).unwrap();
         let result = edit_file(
             &root,
             &json!({ "path": "README.md", "old_string": "demo", "new_string": "changed" }),
         );
-        assert!(result.is_err(), "实体 .md 的 edit_file 必须被拒绝");
+        assert!(result.is_err(), "库内 .md（README.md 在内）的 edit_file 必须被拒绝");
         assert_eq!(
             std::fs::read_to_string(ws.root.join("README.md")).unwrap(),
             "# demo\n\nsome text\n",

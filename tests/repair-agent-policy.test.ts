@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 /**
  * 助手工具边界回归（审查 F16）。
  *
- * 这里不是「函数被调用」的测试：默认工具面、实体路径识别、shell 授权传递都
+ * 这里不是「函数被调用」的测试：默认工具面、库内 .md 路径识别、shell 授权传递都
  * 按真实执行会走到的分支断言。原生侧另有 `cargo test` 的 `run_tool` 拦截用例。
  */
 
@@ -58,7 +58,7 @@ describe('F16 默认工具面', () => {
   })
 })
 
-describe('F16 实体与内部配置不能走原始写入', () => {
+describe('F16 库内 .md 与内部配置不能走原始写入', () => {
   it('识别 .md（大小写）与任意层级的 .ocstudio，附件不受影响', () => {
     expect(isProtectedLibraryPath('角色/林知遥.md')).toBe(true)
     expect(isProtectedLibraryPath('角色/林知遥.MD')).toBe(true)
@@ -71,7 +71,7 @@ describe('F16 实体与内部配置不能走原始写入', () => {
     expect(isProtectedLibraryPath('导出/说明.txt')).toBe(false)
   })
 
-  it('即使打开原始写入，实体 .md 与内部配置仍被拒绝', () => {
+  it('即使打开原始写入，库内 .md（含实体笔记）与内部配置仍被拒绝', () => {
     setAgentToolPolicy({ rawFileWrites: true })
     const markdown = checkAgentToolPolicy('write_file', { path: '角色/林知遥.md', content: 'x' })
     expect(markdown.allowed).toBe(false)

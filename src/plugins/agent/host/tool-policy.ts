@@ -23,8 +23,8 @@ import type { ToolResponse } from '@/plugins/agent/core/types'
 
 export interface AgentToolPolicy {
   /**
-   * 是否允许 `write_file` / `edit_file` 写**非实体文件**。实体 `.md` 与
-   * `.ocstudio/` 永远不允许，即使打开这个开关。
+   * 是否允许 `write_file` / `edit_file` 写**非实体文件**。库内 `.md`（实体
+   * 笔记在内）与 `.ocstudio/` 永远不允许，即使打开这个开关。
    */
   rawFileWrites: boolean
   /** 是否允许 `run_shell`。会绕过实体/内部配置的写入限制，必须显式授权。 */
@@ -86,7 +86,9 @@ export function isShellTool(name: string): boolean {
 }
 
 /**
- * 实体笔记（`.md`）与内部配置（任意层级的 `.ocstudio/`）不允许原始写入。
+ * 库内**所有** `.md`（实体笔记在内；README 这类随库文件一并拦 —— 规则是
+ * 「原始文件工具不碰任何 .md」，宁严勿漏，不是「只不碰实体」）与内部配置
+ * （任意层级的 `.ocstudio/`）不允许原始写入。
  *
  * 这里只做产品层的路径识别；路径逃逸、大小写、symlink 由 Rust 的
  * `resolve_new` / `createOnly` 负责。
@@ -121,7 +123,7 @@ export function checkAgentToolPolicy(
       return {
         allowed: false,
         reason:
-          '实体笔记（.md）和 .ocstudio 内部配置只能通过 library_* 工具写入；' +
+          '库里的 .md（实体笔记在内）和 .ocstudio 内部配置只能通过 library_* 工具写入；' +
           '原始文件工具不能修改它们。要改条目请用 library_set_fields / library_set_body / library_rename。',
       }
     }
