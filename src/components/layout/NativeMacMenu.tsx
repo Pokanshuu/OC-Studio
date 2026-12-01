@@ -37,6 +37,26 @@ export interface NativeMacMenuProps {
   theme: string
   onTheme: (theme: 'light' | 'dark' | 'auto') => void
   onAbout: () => void
+  /** 设置（⌘,）：与窗口内菜单、侧栏齿轮走同一个入口 */
+  onOpenSettings: () => void
+  onCheckUpdate: () => void
+  /**
+   * 退出应用：**先跑保存屏障再真退**。macOS 的 ⌘Q 由 AppKit 直接 terminate，
+   * 不会经过窗口的 CloseRequested，等于绕过 `close-coordinator` —— 600ms 防抖里的
+   * 最后几个字会被一起带走。所以这里不用预置的 Quit 项，改走和应用内一致的屏障。
+   */
+  onQuit: () => void
+}
+
+/** 窗口动作：都走 Tauri 自己的窗口 API，和自绘标题栏按钮是同一套。 */
+async function windowAction(action: 'minimize' | 'zoom' | 'fullscreen' | 'close'): Promise<void> {
+  const { getCurrentWindow } = await import('@tauri-apps/api/window')
+  const win = getCurrentWindow()
+  if (action === 'minimize') return win.minimize()
+  if (action === 'zoom') return win.toggleMaximize()
+  if (action === 'close') return win.close()
+  const fullscreen = await win.isFullscreen().catch(() => false)
+  return win.setFullscreen(!fullscreen)
 }
 
 export function NativeMacMenu(props: NativeMacMenuProps) {
@@ -103,6 +123,14 @@ export function NativeMacMenu(props: NativeMacMenuProps) {
           accelerator: 'CmdOrCtrl+E',
           action: () => latest.current.onExportCenter(),
         }),
+        // ⌘W 关窗：走预制项的 performClose:，会正常触发 CloseRequested ——
+        // 于是「保存屏障 → 全绿才关」这条关窗链路对键盘用户同样成立。
+        await sep(),
+        await MenuItem.new({
+          text: '关闭窗口',
+          accelerator: 'CmdOrCtrl+W',
+          action: () => void windowAction('close'),
+        }),
       ]
 
       const editItems = [
@@ -156,11 +184,49 @@ export function NativeMacMenu(props: NativeMacMenuProps) {
       const appItems = [
         await MenuItem.new({ text: '关于软件', action: () => latest.current.onAbout() }),
         await sep(),
+        await MenuItem.new({
+          text: '设置…',
+          accelerator: 'CmdOrCtrl+,',
+          action: () => latest.current.onOpenSettings(),
+        }),
+        await sep(),
+        // 系统「服务」子菜单：macOS 应用菜单的固定位置，由 AppKit 填充内容
+        await PredefinedMenuItem.new({ item: 'Services', text: '服务' }),
+        await sep(),
         await PredefinedMenuItem.new({ item: 'Hide', text: '隐藏 OC Studio' }),
         await PredefinedMenuItem.new({ item: 'HideOthers', text: '隐藏其他' }),
         await PredefinedMenuItem.new({ item: 'ShowAll', text: '显示全部' }),
         await sep(),
-        await PredefinedMenuItem.new({ item: 'Quit', text: '退出 OC Studio' }),
+        // 不用预置 Quit：它直接 terminate，绕过保存屏障。见 props.onQuit 的说明。
+        await MenuItem.new({
+          text: '退出 OC Studio',
+          accelerator: 'CmdOrCtrl+Q',
+          action: () => latest.current.onQuit(),
+        }),
+      ]
+
+      // 「窗口」菜单：macOS 的固定菜单之一。最小化 / 缩放 / 全屏 / 前置全部窗口
+      // 以前一个都没有 —— ⌘M 按下去没反应，mac 用户会以为窗口卡住了。
+      const windowItems = [
+        await MenuItem.new({
+          text: '最小化',
+          accelerator: 'CmdOrCtrl+M',
+          action: () => void windowAction('minimize'),
+        }),
+        await MenuItem.new({ text: '缩放', action: () => void windowAction('zoom') }),
+        await sep(),
+        await MenuItem.new({
+          text: '全屏',
+          accelerator: 'Ctrl+Cmd+F',
+          action: () => void windowAction('fullscreen'),
+        }),
+        await sep(),
+        await PredefinedMenuItem.new({ item: 'BringAllToFront', text: '前置全部窗口' }),
+      ]
+
+      // 「帮助」菜单：窗口内那排有「检查更新」，系统菜单栏以前没有
+      const helpItems = [
+        await MenuItem.new({ text: '检查更新…', action: () => latest.current.onCheckUpdate() }),
       ]
 
       const menu = await Menu.new({
@@ -169,6 +235,8 @@ export function NativeMacMenu(props: NativeMacMenuProps) {
           await Submenu.new({ text: '文件', items: fileItems }),
           await Submenu.new({ text: '编辑', items: editItems }),
           await Submenu.new({ text: '视图', items: viewItems }),
+          await Submenu.new({ text: '窗口', items: windowItems }),
+          await Submenu.new({ text: '帮助', items: helpItems }),
         ],
       })
       if (cancelled) return

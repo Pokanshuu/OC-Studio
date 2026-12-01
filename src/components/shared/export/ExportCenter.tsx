@@ -9,6 +9,7 @@ import { BackupPanel } from './BackupPanel'
 import { GraphPanel } from './GraphPanel'
 import { TimelinePanel } from './TimelinePanel'
 import { NovelPanel } from './NovelPanel'
+import { TitlebarDragStrip } from '@/components/shared/TitlebarDragStrip'
 import type { PosterSubjectKind } from '@/lib/export/poster/subjects'
 
 export type ExportTabId = 'poster' | 'site' | 'document' | 'novel' | 'graph' | 'timeline' | 'backup'
@@ -129,6 +130,7 @@ export function ExportCenter({ onClose, initialTab = 'poster', initialSubject, n
       className="pointer-events-auto fixed inset-0 z-50 flex flex-col bg-paper pt-[var(--oc-titlebar-h)]"
       onKeyDown={onKeyDown}
     >
+      <TitlebarDragStrip />
       <header className="flex h-12 shrink-0 items-center gap-3 border-b border-line px-4">
         <button type="button" onClick={onClose} className={`${ICON_BTN} w-auto gap-1 px-1.5`} aria-label="返回" data-overlay-back>
           <ArrowLeft size={16} strokeWidth={2} />

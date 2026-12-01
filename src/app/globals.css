@@ -504,6 +504,18 @@ body[data-map-immersive='true'] [data-dev-mock] {
   display: none;
 }
 
+/* 全屏浮层顶部的窗口拖拽条（TitlebarDragStrip）：只在 macOS 显示。
+   高度就用 --oc-titlebar-h —— 浮层给自己留的空白正好是这一段，
+   所以它盖不到任何可点内容，只是把那 32px 变回「能拖窗口」。 */
+[data-titlebar-strip] {
+  display: none;
+  height: var(--oc-titlebar-h);
+}
+
+[data-os='mac'] [data-titlebar-strip] {
+  display: block;
+}
+
 /* macOS 的菜单在屏幕顶部，不在窗口里：窗口内那排「文件 / 编辑 / 视图 / 关于」隐藏，
    动作由 `NativeMacMenu` 注册到系统菜单栏（同一批 handler）。
    只藏这一组，品牌名 / 搜索 / 灵感便签 / 拖拽区都留着。 */

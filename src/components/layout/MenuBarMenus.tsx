@@ -101,6 +101,27 @@ export function MenuBarMenus() {
     void runUpdateCheck().finally(() => setCheckingUpdate(false))
   }, [checkingUpdate])
 
+  /**
+   * ⌘Q 退出：与关窗、换库走**同一个保存屏障**，排干落盘队列后才真的退出。
+   * 失败时不退，给出与应用内一致的「保存未完成」回执 —— 放弃未写入内容必须是用户的
+   * 明确动作（关窗那条路有「仍然关闭」，退出这条先不给强退入口）。
+   */
+  const handleQuit = useCallback(() => {
+    void (async () => {
+      const failures = await runSaveBarrier()
+      if (failures.length > 0) {
+        reportSaveBarrierFailures(failures)
+        return
+      }
+      try {
+        const { invoke } = await import('@tauri-apps/api/core')
+        await invoke('quit_app')
+      } catch (error) {
+        console.error('[quit] 退出失败', error)
+      }
+    })()
+  }, [])
+
   const handleUndo = useCallback(() => {
     activeEditor?.chain().focus().undo().run()
   }, [activeEditor])
@@ -242,6 +263,9 @@ export function MenuBarMenus() {
         theme={settings.theme}
         onTheme={(theme) => updateSetting("theme", theme)}
         onAbout={() => openSettings("about")}
+        onOpenSettings={() => openSettings("general")}
+        onCheckUpdate={handleCheckUpdate}
+        onQuit={handleQuit}
       />
       <div data-inapp-menus className="hidden md:block">
         <Menubar ref={barRef} className="flex items-center gap-1">

@@ -8,6 +8,7 @@ import { RotateCcw, RotateCw, Check, X, ZoomOut, ZoomIn, Loader2 } from 'lucide-
 import { getCroppedBlob } from '@/lib/image-crop'
 import 'react-easy-crop/react-easy-crop.css'
 import { BTN_PRIMARY, CHIP, CHIP_ON, ICON_BTN_MD } from '@/lib/ui-tokens'
+import { TitlebarDragStrip } from '@/components/shared/TitlebarDragStrip'
 
 export interface CropRatioOption {
   /** 宽 / 高 */
@@ -94,6 +95,7 @@ export function ImageCropper({
 
   return createPortal(
     <div className="pointer-events-auto fixed inset-0 z-[99999] flex flex-col bg-paper pt-[calc(var(--safe-top,0px)+var(--oc-titlebar-h))] pb-[var(--safe-bottom)]">
+      <TitlebarDragStrip />
       {/* Header bar */}
       <div className="flex shrink-0 items-center justify-between border-b border-line px-4 py-3">
         <h2 className="text-base font-medium text-ink">裁剪图片</h2>

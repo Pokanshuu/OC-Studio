@@ -46,17 +46,23 @@ Windows 的壳是「无边框窗口 + 自绘标题栏 + Mica」，macOS 的壳�
 | 16 | 顶栏右侧留白 | `globals.css` | `padding-left` 78 → **92px**。实测：红绿灯占 14–73.5，标题从 93 起，间距 4.5 → **19.5px** |
 | 17 | 授权用途说明 | `src-tauri/Info.plist`（新增） | 文稿 / 桌面 / 下载 / 外接磁盘 四个 `NS*UsageDescription`，Tauri 自动合并进 bundle Info.plist |
 | 18 | 应用图标尺寸 | `src-tauri/icons/macos/`（新增）+ `tauri.macos.conf.json` | 原 `icon.icns` 的画布是**满幅**的（主体 ≈ 98%），Dock 里比邻居大一圈。macOS 的图标网格是 **1024 画布 / 824 主体**（四周各留 100px），于是按 824 重排了一份 `icon.icns`（`icon-1024.png` 是同源落盘图），并用平台的 `bundle.icon` 覆盖**只对 macOS 生效** —— Windows 的 `icon.ico` / 各尺寸 PNG 一个字节没动 |
+| 19 | 依赖清单的平台段位置 | `src-tauri/Cargo.toml` | `[target.'cfg(windows)'.dependencies]` **之后**的每一行都只对 Windows 生效。它原先被插在助手插件那一段前面，于是 `reqwest` / `tokio` / `rusqlite` / `keyring` / `tauri-plugin-opener` 全被划成 Windows 专属 —— Windows 上照常编译，macOS 上 `cargo check` **81 个错**（等于打不出包）。现在这一节在文件末尾，见 §3 的 P0-3 |
+| 20 | 系统菜单补齐 | `src/components/layout/NativeMacMenu.tsx` | 原来只有 OC Studio / 文件 / 编辑 / 视图。补 **窗口**（最小化 ⌘M / 缩放 / 全屏 ⌃⌘F / 前置全部窗口）与 **帮助**（检查更新…），应用菜单补 **设置… ⌘,** 与 **服务**；文件菜单补 **关闭窗口 ⌘W** |
+| 21 | ⌘Q 走保存屏障 | `NativeMacMenu.tsx` / `MenuBarMenus.tsx` / `src-tauri/src/lib.rs` | 预置的 Quit 是 AppKit 直接 terminate，**不经过窗口的 `CloseRequested`**，等于绕过 `close-coordinator`（600ms 防抖里的最后几个字会被一起带走）。改成自定义菜单项：先跑与应用内一致的 `runSaveBarrier()`，全绿才调 `quit_app` 命令真正退出；失败则不退并给回执 |
+| 22 | 全屏浮层可拖窗口 | `src/components/shared/TitlebarDragStrip.tsx`（新增）+ `globals.css` | 导出中心 / 模板编排 / 裁剪 / 看图是 `fixed inset-0`，把顶栏那枚 `data-tauri-drag-region` 盖住了 —— 这些界面里窗口拖不动。补一条 32px 透明拖拽条，正好落在这几个界面给自己留的 `pt-[var(--oc-titlebar-h)]` 空白里；非 macOS 的 `--oc-titlebar-h` 为 0，CSS 直接不显示 |
 
 ### 2.1 已验证
 
 | 项 | 结果 |
 |---|---|
-| `cargo check`（macOS） | 0 错误 0 警告 |
+| `cargo check`（macOS） | 0 错误（依赖段修正后；修正前 81 个错） |
 | `npx tsc --noEmit` | 0 错误 |
-| `npm run lint` | 0 error / 43 warning（存量） |
+| `npm run lint` | 0 error / 59 warning（存量） |
 | `npx tauri build --bundles app` | 成功，产出 `OC Studio.app` |
 | 发布版实跑 | 欢迎页 → 选库 → 主界面正常；红绿灯在左上、自绘窗口按钮已隐藏 |
-| 系统菜单栏 | 图证：`OC Studio / File / Edit / View / Window / Help` 已出现 |
+| 系统菜单栏 | 图证：`OC Studio / 文件 / 编辑 / 视图 / 窗口 / 帮助` 全部出现，⌘, / ⌘O / ⌘E / ⌘W / ⌘M / ⌃⌘F / ⌘Q 的键位与菜单里写的一致 |
+| 全屏浮层拖拽 | 实拖：导出中心打开后从顶部 32px 空白处拖窗口，(428,140) → (568,230)，位移与鼠标位移一致 |
+| ⌘Q 退出 | 实按：经保存屏障后进程退出、dev 会话正常结束（退回 `quit_app`） |
 | `data-os` | headless 实测落在 `mac`；Windows UA 下为 `other` |
 | 快捷键标签 | 四平台用例：Windows/Linux 逐字不变，macOS 变 `⌘⇧Z` |
 
@@ -103,6 +109,22 @@ Windows 的壳是「无边框窗口 + 自绘标题栏 + Mica」，macOS 的壳�
 > 注意：**不要取消应用自己的菜单栏**。菜单栏（文件 / 编辑 / 视图 / 关于）在 macOS 上保留，
 > 只是右上角那三个**自绘窗口按键**（最小化 / 最大化 / 关闭）隐藏 —— 这几个动作由系统的
 > 红绿灯接管，走系统 API。该隐藏已由 `[data-os='mac'] [data-window-controls]` 实现。
+
+### P0-3 依赖清单里平台段的「范围」—— 已完成（2026-12-01）
+
+Cargo 的 `[target.'cfg(windows)'.dependencies]` 是**段落式**的：从这一行开始到下一个表头为止，每一行都是 Windows 专属。它原先被插在「助手插件」那一段**前面**，于是后面十几个普通依赖全被划走：
+
+```
+[dependencies]
+  …tauri / window-vibrancy / window-state…
+[target.'cfg(windows)'.dependencies]
+  webview2-com / windows-core
+  tauri-plugin-opener / tokio / reqwest / rusqlite / keyring / uuid / zip / regex…   ← 本来是全平台
+```
+
+Windows 走 `cfg(windows)` 分支，所以**完全看不出来**；macOS 上 `cargo check` 抛 81 个 `cannot find crate reqwest` 之类的错。修法只有一条：**平台段永远放文件末尾**，并在段前写一行注释说明它之后全是平台专属。
+
+> 教训：任何「只在 Windows 编译」的依赖，加进来时顺手确认它**没有把后面的普通依赖包进平台段**。这是 Windows 机器上永远暴露不了的一类错误。
 
 ### P1-1 TCC 与文件访问（实测：是标准授权框，不是卡死）
 
@@ -260,7 +282,7 @@ open "src-tauri/target/release/bundle/macos/OC Studio.app"
 1. 窗口有原生红绿灯，且**垂直居中**；
 2. 自绘窗口按钮不出现；
 3. 应用自己的菜单栏（文件/编辑/视图/关于）仍在窗口内，可用；右上角没有自绘窗口按键；
-4. ⌘C / ⌘V / ⌘Q / ⌘W 可用；
+4. ⌘C / ⌘V / ⌘Q / ⌘W / ⌘M / ⌃⌘F / ⌘, 可用；菜单栏有「窗口」「帮助」；⌘Q 会先保存再退出；
 5. 能打开 `/tmp` 下的库，界面进主界面不卡「正在载入文件夹…」；
 6. 窗口模糊**默认就是开的**（首次安装无需去设置里找开关）；侧栏 / 菜单栏是 vibrancy，内容面板仍是纸色。
 
@@ -279,3 +301,7 @@ open "src-tauri/target/release/bundle/macos/OC Studio.app"
 | `data-os` / CSS | 选择器全是 `[data-os='mac']`，Windows 落 `other` |
 | `shortcutLabel` | Windows 原样返回（已用四平台用例实测逐字相同） |
 | `package.json` | 只新增脚本，`tauri:dev` 未改 |
+| `Cargo.toml` 平台段挪位 | 只是把 `webview2-com` / `windows-core` 换个位置，Windows 的依赖集合与版本不变（`cargo check` 在 Windows 语义上等价） |
+| 系统菜单新增项 | 整块在 `isMacOS() && isTauri()` 分支，Windows 不建原生菜单 |
+| `quit_app` 命令 | 只被 macOS 原生菜单调用；Windows 的关窗仍走 `CloseRequested` 协调器 |
+| `TitlebarDragStrip` | CSS 只在 `[data-os='mac']` 下显示，`--oc-titlebar-h` 在 Windows 是 0px |

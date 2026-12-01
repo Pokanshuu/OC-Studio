@@ -4,6 +4,7 @@ import { useEffect, useCallback, useState, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { X, ChevronLeft, ChevronRight } from 'lucide-react'
 import { resolveImageUrl } from '@/lib/image-service'
+import { TitlebarDragStrip } from '@/components/shared/TitlebarDragStrip'
 
 interface FullscreenViewerProps {
   images: string[]
@@ -102,6 +103,7 @@ export function FullscreenViewer({ images, initialIndex, onClose }: FullscreenVi
       style={{ opacity: visible ? 1 : 0 }}
       onClick={(e) => { if (e.target === e.currentTarget) handleClose() }}
     >
+      <TitlebarDragStrip />
       <button
         data-fullscreen-close
         onClick={handleClose}

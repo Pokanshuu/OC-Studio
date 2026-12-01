@@ -50,6 +50,7 @@ import { DragHandle, SortableList, moveId, useSortableItem } from './list-dnd'
 import { useEntityNavigate } from '@/components/layout/EntityNavigateContext'
 import { useSettingsTrigger } from '@/components/layout/SettingsTriggerContext'
 import { BTN_PRIMARY, BTN_QUIET, CHIP, ICON_BTN, MENU_ITEM, PANEL, SECTION_TITLE_BARE } from '@/lib/ui-tokens'
+import { TitlebarDragStrip } from '@/components/shared/TitlebarDragStrip'
 
 interface PreviewRelation {
   label: string
@@ -588,6 +589,7 @@ export function TemplateComposer({
 
   const content = (
     <div className="pointer-events-auto fixed inset-0 z-50 flex flex-col bg-paper pt-[var(--oc-titlebar-h)]">
+      <TitlebarDragStrip />
       <header className="flex h-12 shrink-0 items-center gap-3 border-b border-line px-4">
         <button type="button" onClick={onClose} className={`${ICON_BTN} w-auto gap-1 px-1.5`} aria-label="返回">
           <ArrowLeft size={16} strokeWidth={2} />

@@ -166,6 +166,16 @@ fn remembered_dark_theme(app: &tauri::AppHandle) -> bool {
         .unwrap_or(false)
 }
 
+/// 前端排干净写入队列后再退出应用（macOS 的 ⌘Q）。
+///
+/// 为什么要有这个命令：AppKit 的 terminate 不经过窗口的 `CloseRequested`，
+/// 前端那套「先等草稿与落盘队列、全绿才关」的关窗协调器（`close-coordinator`）拦不到它。
+/// 系统菜单里的「退出」因此改成前端调用：先跑同一条保存屏障，成功了再回来调这里。
+#[tauri::command]
+fn quit_app(app: tauri::AppHandle) {
+    app.exit(0);
+}
+
 /// 关掉 WebView2 的浏览器加速键（只 Windows）。
 ///
 /// 前端 `BrowserKeyBlocker` 已经在 keydown 里兜底，但 WebView2 自己还会处理一部分
@@ -291,6 +301,7 @@ pub fn run() {
       init_blur,
       blur_supported,
       remember_theme,
+      quit_app,
       update::github_latest_release,
       open::open_external,
       vault::vault_probe,
