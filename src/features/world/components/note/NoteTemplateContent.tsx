@@ -133,7 +133,6 @@ export function NoteTemplateContent({
                   template={template}
                   custom={noteCustom.custom}
                   onCustomChange={noteCustom.change}
-                  fieldLabels={fieldLabels}
                 />
               )
             case 'relations':

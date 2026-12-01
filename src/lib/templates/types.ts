@@ -17,15 +17,15 @@ export type BuiltinTemplateId = 'character' | 'event' | 'country' | 'entry' | 'p
  * **新增组件必须同时**：进这里、进 `registry.ts`、有渲染器，否则 `audit:templates` 会报。
  */
 /**
- * 雷达图的一维配置：`field` 是实体自建字段的键，`label` 是**这个图里**的轴名。
+ * 雷达图的一维配置：**只有轴名**。
  *
- * 单独存 label 是为了让「字段名」与「轴名」解耦：字段可以叫「物理强度」，
- * 图上仍显示「力量」。`label` 空 = 回落到字段显示名 / 键名。
- * 旧模板的 `dimensions: string[]` 在读取时归一化成 `{ field, label: '' }`。
+ * 轴名同时是这条数值的落盘键（frontmatter 属性名，如 `力量: 8`），
+ * 所以雷达图不依赖字段表 / 基本信息组件 —— 值和轴都属于它自己。
+ * 去重 / 长度 / 数量上限由 `radarDimensionsOf` 统一收；
+ * 老模板的 `string[]` 与 `{ field, label? }` 在读取时归一化成 `{ label }`。
  */
 export interface RadarDimensionSpec {
-  field: string
-  label?: string
+  label: string
 }
 
 /** 组件参数值。新增结构化维度后不再只有标量 / 字符串数组。 */

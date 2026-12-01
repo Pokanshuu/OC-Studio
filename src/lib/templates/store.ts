@@ -16,7 +16,7 @@ import { isVaultSupported, vaultFs } from '@/lib/vault/vault-fs'
 import { setTemplateCustomFieldKeys } from '@/lib/vault/vault-field-keys'
 import { BUILTIN_TEMPLATES } from './defaults'
 import { TEMPLATE_SCHEMA_VERSION, type TemplateComponent } from './types'
-import { collectTemplateFieldKeys } from './fields'
+import { collectRadarAxisKeys, collectTemplateFieldKeys } from './fields'
 import { flushPendingSpecialFields, queueSpecialInfoFields } from './info-groups'
 import { templateHostOf } from './support'
 import type { TemplateParamValue } from './params'
@@ -39,9 +39,13 @@ function emit(): void {
   for (const listener of listeners) listener()
 }
 
-/** 模板字段键登记给 scan / serialize（宠物 / 武器 → 物种 / 材质…） */
+/** 模板字段键登记给 scan / serialize（宠物 / 武器 → 物种 / 材质…；雷达图 → 各轴名） */
 function syncFieldKeys(): void {
-  setTemplateCustomFieldKeys({ worldEntry: collectTemplateFieldKeys(cache) })
+  const radar = collectRadarAxisKeys(cache)
+  setTemplateCustomFieldKeys({
+    worldEntry: [...new Set([...collectTemplateFieldKeys(cache), ...radar.worldEntry])],
+    character: radar.character,
+  })
 }
 
 function vaultRoot(): string | null {

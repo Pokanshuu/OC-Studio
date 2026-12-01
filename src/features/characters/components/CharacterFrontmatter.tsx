@@ -14,8 +14,7 @@ import { TagsSection } from '@/components/shared/TagsSection'
 import { TemplateRenderer } from '@/components/shared/TemplateRenderer'
 import { useTemplates } from '@/lib/templates/store'
 import { componentLabel, componentParam } from '@/lib/templates/params'
-import { radarDimensionLabel, radarDimensionsOf } from '@/lib/radar'
-import { useFieldConfig } from '@/lib/fields'
+import { radarDimensionsOf } from '@/lib/radar'
 import { useSettingsTrigger } from '@/components/layout/SettingsTriggerContext'
 import { TITLE_INPUT } from '@/lib/ui-tokens'
 import type { CharacterForm } from '../hooks/useCharacterForm'
@@ -56,7 +55,6 @@ export function CharacterFrontmatter({
 }: CharacterFrontmatterProps) {
   const { templates } = useTemplates()
   const { openSettings } = useSettingsTrigger()
-  const fieldConfig = useFieldConfig()
   const template = templates.find((doc) => doc.id === 'character')
 
   // 相册列数：模板参数 `columns` 优先，缺省按布局 3 / 4
@@ -79,16 +77,14 @@ export function CharacterFrontmatter({
     (component) => component.id === 'avatar' && component.enabled,
   ) ?? false
 
-  // 雷达图：维度 / 刻度 / 默认视图都来自模板参数；值直接读写角色的数字自建字段
+  // 雷达图：轴名 / 刻度 / 默认视图都来自模板参数；轴名同时是落盘键 —— 值读写
+  // `form.custom[轴名]`，与「基本信息」字段表无关（模板里加轴就能填，不必先建数字字段）
   const radarComponent = template?.components.find((component) => component.id === 'radar')
-  const radarDimensions = radarDimensionsOf(radarComponent).map((spec) => {
-    const field = fieldConfig.character.find((item) => item.key === spec.field)
-    return {
-      key: spec.field,
-      label: radarDimensionLabel(spec, field?.label),
-      raw: form.custom[spec.field] ?? '',
-    }
-  })
+  const radarDimensions = radarDimensionsOf(radarComponent).map((spec) => ({
+    key: spec.label,
+    label: spec.label,
+    raw: form.custom[spec.label] ?? '',
+  }))
   const radarScale = Number(componentParam(radarComponent, 'scale', 10))
   const radarSection = (
     <RadarBlock

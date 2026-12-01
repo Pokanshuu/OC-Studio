@@ -11,7 +11,6 @@ import type { TemplateComponentId, TemplateDoc } from '@/lib/templates/types'
 import type { FieldConfig } from '@/lib/fields/types'
 import {
   parseRadarValue,
-  radarDimensionLabel,
   radarDimensionsOf,
   radarScaleOf,
   radarSvgMarkup,
@@ -250,18 +249,18 @@ export function buildSite(input: SiteData, options: BuildOptions): string {
   const radarChunk = (
     component: TemplateDoc['components'][number] | undefined,
     values: Record<string, string> | undefined,
-    labels: Record<string, string> | undefined,
     heading: string | null,
   ): string => {
     if (component === undefined) return ''
     const dimensions = radarDimensionsOf(component)
     if (dimensions.length < 3) return ''
     const max = radarScaleOf(component)
+    // 轴名 = 数值的落盘键（frontmatter 属性），不需要再查字段表
     const points = dimensions.map((spec) => {
-      const raw = values?.[spec.field] ?? ''
+      const raw = values?.[spec.label] ?? ''
       return {
-        key: spec.field,
-        label: radarDimensionLabel(spec, labels?.[spec.field]),
+        key: spec.label,
+        label: spec.label,
         raw,
         value: parseRadarValue(raw),
       }
@@ -452,13 +451,8 @@ export function buildSite(input: SiteData, options: BuildOptions): string {
     const radarComponent = characterTemplate?.components.find(
       (component) => component.id === 'radar' && component.enabled,
     )
-    const radarLabels = Object.fromEntries(
-      (options.fields?.character ?? [])
-        .filter((field) => field.key !== undefined)
-        .map((field) => [field.key as string, field.label]),
-    )
     const radarHeading = characterView.heading('radar', '能力图')
-    const radarBlockHtml = radarChunk(radarComponent, c.custom, radarLabels, radarHeading)
+    const radarBlockHtml = radarChunk(radarComponent, c.custom, radarHeading)
 
     const contentChunks = [
       { order: characterView.order('relations'), html: relationsChunk },
@@ -735,7 +729,7 @@ export function buildSite(input: SiteData, options: BuildOptions): string {
     const radarComponent = wTemplate?.components.find(
       (component) => component.id === 'radar' && component.enabled,
     )
-    const radarBlockHtml = radarChunk(radarComponent, w.custom, undefined, wView.heading('radar', '能力图'))
+    const radarBlockHtml = radarChunk(radarComponent, w.custom, wView.heading('radar', '能力图'))
     const contentChunks = [
       { order: wView.order('body'), html: doc(hasRichText(w.document) ? w.document : w.content) },
       { order: wView.order('gallery'), html: galleryChunk },

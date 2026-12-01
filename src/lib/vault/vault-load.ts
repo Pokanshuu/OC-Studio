@@ -2,7 +2,7 @@ import { db } from '@/lib/db'
 import { resetSearchIndex } from '@/lib/search'
 import { loadFieldConfig, readFieldConfigFromRoot, syncCustomFieldKeys } from '@/lib/fields/store'
 import { BUILTIN_TEMPLATES } from '@/lib/templates/defaults'
-import { collectTemplateFieldKeys } from '@/lib/templates/fields'
+import { collectRadarAxisKeys, collectTemplateFieldKeys } from '@/lib/templates/fields'
 import {
   INFO_GROUPS_REL_PATH,
   loadInfoGroups,
@@ -335,10 +335,10 @@ export async function loadVault(root: string): Promise<VaultLoadResult> {
   // 会话建立前也要能读 `.ocstudio/fields.json` 与模板文件，否则 scan 会把它们当陌生键。
   const [fieldConfig, templateFieldKeys] = await Promise.all([
     readFieldConfigFromRoot(root),
-    readTemplateFieldKeys(root),
+    readTemplateCustomFieldKeys(root),
   ])
   syncCustomFieldKeys(fieldConfig)
-  setTemplateCustomFieldKeys({ worldEntry: templateFieldKeys })
+  setTemplateCustomFieldKeys(templateFieldKeys)
   const result = await readVault(root)
   // 读盘期间旧会话还活着：编辑器的防抖保存 / 引用回写可能又排进了新任务。
   // 换库前再排一次（这时 Dexie 仍是旧库，写回目标也仍是旧库），排不干就中止。
@@ -351,8 +351,17 @@ export async function loadVault(root: string): Promise<VaultLoadResult> {
   return result
 }
 
-/** 读模板文件里声明的字段键；内置模板总在（宠物 / 武器出厂字段不依赖盘上模板） */
-async function readTemplateFieldKeys(root: string): Promise<string[]> {
+/**
+ * 读模板声明的自定义字段键；内置模板总在（宠物 / 武器出厂字段不依赖盘上模板）。
+ *
+ * 两类来源：
+ * - 「基本信息」组件里的字段（`collectTemplateFieldKeys` → `WorldEntry.custom`）
+ * - **雷达图的轴名**（`collectRadarAxisKeys`）：轴名就是数值的落盘键，
+ *   角色落 `Character.custom`，笔记落 `WorldEntry.custom`
+ */
+async function readTemplateCustomFieldKeys(
+  root: string,
+): Promise<{ worldEntry: string[]; character: string[] }> {
   const docs: TemplateDoc[] = [...BUILTIN_TEMPLATES]
   try {
     const assets = await vaultFs.listAssets(root, TEMPLATE_DIR)
@@ -367,7 +376,11 @@ async function readTemplateFieldKeys(root: string): Promise<string[]> {
     // 没有模板目录 / 单个文件坏了：字段以内置模板为准，不影响开库
   }
   const groups = await readInfoGroups(root)
-  return collectTemplateFieldKeys(docs, groups)
+  const radar = collectRadarAxisKeys(docs)
+  return {
+    worldEntry: [...new Set([...collectTemplateFieldKeys(docs, groups), ...radar.worldEntry])],
+    character: radar.character,
+  }
 }
 
 /** 扫描前读盘上的基本信息组件（模板的 info 只存 group id，字段在组件里） */

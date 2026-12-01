@@ -79,7 +79,10 @@ vi.mock('@/lib/fields/store', () => ({
   readFieldConfigFromRoot: async () => ({}),
   syncCustomFieldKeys: () => {},
 }))
-vi.mock('@/lib/templates/fields', () => ({ collectTemplateFieldKeys: () => [] }))
+vi.mock('@/lib/templates/fields', () => ({
+  collectTemplateFieldKeys: () => [],
+  collectRadarAxisKeys: () => ({ character: [], worldEntry: [] }),
+}))
 vi.mock('@/lib/templates/info-groups', () => ({
   INFO_GROUPS_REL_PATH: '.ocstudio/info-groups.json',
   loadInfoGroups: async () => {},

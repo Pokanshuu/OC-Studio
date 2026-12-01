@@ -10,15 +10,7 @@
  */
 import { useState } from 'react'
 import { Plus, SlidersHorizontal, X } from 'lucide-react'
-import { useFieldConfig } from '@/lib/fields'
-import {
-  INFO_FIELD_TYPE_LABELS,
-  infoFieldColumnOf,
-  infoFieldLabelOf,
-  infoFieldTypeOf,
-  useInfoGroups,
-} from '@/lib/templates/info-groups'
-import { templateHostOf } from '@/lib/templates/support'
+import { useInfoGroups } from '@/lib/templates/info-groups'
 import { RADAR_MAX_DIMENSIONS, radarDimensionsOf } from '@/lib/radar'
 import { DragHandle, SortableList, moveId, useSortableItem } from '@/components/shared/list-dnd'
 import { toast } from 'sonner'
@@ -124,69 +116,76 @@ export function TemplateTextParamRow({
   )
 }
 
-interface RadarFieldOption {
-  key: string
-  label: string
-  numeric: boolean
-  hint?: string
-}
-
 /**
- * 一行维度：拖拽手柄 + 字段名 + 轴名输入 + 移除。
+ * 一行维度：拖拽手柄 + 轴名输入 + 移除。
+ *
+ * **轴名就是落盘键**：改轴名等于换一个 frontmatter 属性，旧名的值不会跟过来
+ * （文件里旧值仍然留着，不删）。所以这里在失焦 / 回车时一次性提交，
+ * 不每敲一个字写一次模板文件；空名或与其它轴重名会被拒绝（轴名是唯一键）。
  *
  * 拖拽手感与设置里的字段表 / 模板编排一致（`SortableList` + `useSortableItem`）。
- * 轴名在失焦 / 回车时提交，不每敲一个字写一次模板文件。
  */
 function RadarDimensionRow({
   dimension,
-  field,
-  onChangeLabel,
+  taken,
+  onChange,
   onRemove,
 }: {
   dimension: RadarDimensionSpec
-  field: RadarFieldOption | undefined
-  onChangeLabel: (label: string) => void
+  /** 其它轴已占用的名字（重名要挡住） */
+  taken: ReadonlySet<string>
+  onChange: (label: string) => void
   onRemove: () => void
 }) {
-  const { setNodeRef, style, attributes, listeners } = useSortableItem(dimension.field, false)
-  const fallback = field?.label ?? dimension.field
-  const [draft, setDraft] = useState(dimension.label ?? '')
+  const { setNodeRef, style, attributes, listeners } = useSortableItem(dimension.label, false)
+  const [draft, setDraft] = useState(dimension.label)
+  const [invalid, setInvalid] = useState(false)
+
   const commit = (): void => {
     const next = draft.trim()
-    if (next === (dimension.label ?? '')) return
-    onChangeLabel(next)
+    if (next === dimension.label) {
+      setInvalid(false)
+      return
+    }
+    if (next === '' || taken.has(next)) {
+      setInvalid(true)
+      return
+    }
+    setInvalid(false)
+    onChange(next)
   }
 
   return (
     <div ref={setNodeRef} style={style} className="row-rule flex items-center gap-1 py-1">
       <DragHandle handleProps={{ attributes, listeners }} />
-      <span className="w-14 min-w-0 shrink-0 truncate text-micro text-ink-faint" title={fallback}>
-        {fallback}
-      </span>
       <input
         value={draft}
-        onChange={(event) => setDraft(event.target.value)}
+        onChange={(event) => {
+          setDraft(event.target.value)
+          setInvalid(false)
+        }}
         onBlur={commit}
         onKeyDown={(event) => {
           if (event.key === 'Enter') event.currentTarget.blur()
           if (event.key === 'Escape') {
-            setDraft(dimension.label ?? '')
+            setDraft(dimension.label)
+            setInvalid(false)
             event.currentTarget.blur()
           }
         }}
-        placeholder={fallback}
-        aria-label={`轴名称：${fallback}`}
-        className="h-6 min-w-0 flex-1 border-b border-line bg-transparent text-caption text-ink placeholder:text-ink-faint focus:border-line-hover focus:outline-none"
+        placeholder="轴名（如 力量）"
+        aria-label={`轴名：${dimension.label}`}
+        aria-invalid={invalid || undefined}
+        className="h-6 min-w-0 flex-1 border-b border-line bg-transparent text-caption text-ink placeholder:text-ink-faint focus:border-line-hover focus:outline-none aria-[invalid]:border-error"
       />
-      {field === undefined ? (
-        <span className="shrink-0 text-micro text-ink-faint">已不在</span>
-      ) : !field.numeric ? (
-        <span className="shrink-0 text-micro text-warning">非数字</span>
-      ) : null}
       <button
         type="button"
-        onClick={onRemove}
-        aria-label={`移除 ${fallback}`}
+        onClick={() => {
+          // 撤销这次输入，避免删行后输入框里还挂着别的轴的名字
+          setDraft(dimension.label)
+          onRemove()
+        }}
+        aria-label={`移除 ${dimension.label}`}
         className={`${ICON_BTN} hover:text-error`}
       >
         <X size={13} strokeWidth={2} />
@@ -196,91 +195,42 @@ function RadarDimensionRow({
 }
 
 /**
- * 雷达图的维度选择（有序、最多 8 个）。
+ * 雷达图的维度：**自己维护轴名，不挑字段**。
  *
- * 候选只列**数字自建字段**：角色字段表里 `type: 'number'` 的自建字段，
- * 笔记宿主则是基本信息组件里 `number` 类型的字段。已选中的文本字段仍会显示，
- * 但标「非数字」——不静默删掉用户已有的配置。
+ * 与「基本信息」彻底解耦：这里只有轴名（同时是数值的落盘键），
+ * 不读字段表、不读基本信息组件 —— 用雷达图不需要先建数字字段。
+ * 数值在条目自己的雷达块表格里填，落成 frontmatter 属性（`力量: 8`）。
  *
- * 维度是 `{ field, label? }`：`field` 绑实体字段，`label` 是这张图的轴名。
- * 拖拽改顺序，不写死上下箭头。
+ * 有序、最多 8 个；新增用底部输入框回车，改名 / 删行在行内。
  */
 export function TemplateRadarDimensions({
-  doc,
   component,
   onChange,
 }: {
-  doc: TemplateDoc
   component: TemplateComponent
   onChange: (next: RadarDimensionSpec[]) => void
 }) {
-  const fieldConfig = useFieldConfig()
-  const groups = useInfoGroups()
-  const host = templateHostOf(doc.id)
   const selected = radarDimensionsOf(component)
+  const [draft, setDraft] = useState('')
+  const names = selected.map((dimension) => dimension.label)
+  const full = selected.length >= RADAR_MAX_DIMENSIONS
 
-  const allFields: RadarFieldOption[] = (() => {
-    if (host === 'character') {
-      return fieldConfig.character.flatMap((field) =>
-        field.key === undefined
-          ? []
-          : [
-              {
-                key: field.key,
-                label: field.label,
-                numeric: field.type === 'number',
-                hint: field.type === 'number' ? '数字' : '单行',
-              },
-            ],
-      )
-    }
-    if (host !== 'note') return []
-    const info = doc.components.find((item) => item.id === 'info')
-    const groupId = typeof info?.params?.group === 'string' ? info.params.group.trim() : ''
-    const group = groups.find((item) => item.id === groupId)
-    if (group === undefined || (group.for !== undefined && group.for !== 'note')) return []
-    return group.fields
-      // 时间 / 结束时间 / 地点写的是实体列，不在 `custom` 里，不能当雷达维度
-      .filter((key) => infoFieldColumnOf(infoFieldTypeOf(group, key)) === undefined)
-      .map((key) => ({
-        key,
-        label: infoFieldLabelOf(group, key),
-        numeric: infoFieldTypeOf(group, key) === 'number',
-        hint: INFO_FIELD_TYPE_LABELS[infoFieldTypeOf(group, key)],
-      }))
-  })()
-
-  const byKey = new Map(allFields.map((field) => [field.key, field]))
-  const selectedFields = new Set(selected.map((dimension) => dimension.field))
-  const available = allFields.filter((field) => field.numeric && !selectedFields.has(field.key))
-  const numericCount = allFields.filter((field) => field.numeric).length
-
-  const add = (key: string): void => {
-    if (selectedFields.has(key) || selected.length >= RADAR_MAX_DIMENSIONS) return
-    onChange([...selected, { field: key }])
+  const add = (): void => {
+    const label = draft.trim()
+    if (label === '' || names.includes(label) || full) return
+    setDraft('')
+    onChange([...selected, { label }])
   }
-  const remove = (key: string): void => {
-    onChange(selected.filter((dimension) => dimension.field !== key))
+  const remove = (label: string): void => {
+    onChange(selected.filter((dimension) => dimension.label !== label))
   }
-  const changeLabel = (key: string, label: string): void => {
-    onChange(
-      selected.map((dimension) =>
-        dimension.field === key
-          ? label === ''
-            ? { field: key }
-            : { field: key, label }
-          : dimension,
-      ),
-    )
+  const rename = (from: string, to: string): void => {
+    onChange(selected.map((dimension) => (dimension.label === from ? { label: to } : dimension)))
   }
   const reorder = (activeId: number | string, overId: number | string): void => {
-    const fields = moveId(
-      selected.map((dimension) => dimension.field),
-      String(activeId),
-      String(overId),
-    )
-    const byField = new Map(selected.map((dimension) => [dimension.field, dimension]))
-    onChange(fields.map((field) => byField.get(field)).filter((item): item is RadarDimensionSpec => item !== undefined))
+    const byName = new Map(selected.map((dimension) => [dimension.label, dimension]))
+    const next = moveId(names, String(activeId), String(overId))
+    onChange(next.map((name) => byName.get(name)).filter((item): item is RadarDimensionSpec => item !== undefined))
   }
 
   return (
@@ -293,49 +243,48 @@ export function TemplateRadarDimensions({
       </div>
 
       {selected.length === 0 ? (
-        <p className="text-caption text-ink-faint">还没选维度</p>
+        <p className="text-caption text-ink-faint">还没加维度。轴名就是条目的属性名（如「力量」）。</p>
       ) : (
-        <SortableList ids={selected.map((dimension) => dimension.field)} onReorder={reorder} layout="list">
+        <SortableList ids={names} onReorder={reorder} layout="list">
           <div className="flex flex-col rules-end">
             {selected.map((dimension) => (
               <RadarDimensionRow
-                key={`${dimension.field}:${dimension.label ?? ''}`}
+                key={dimension.label}
                 dimension={dimension}
-                field={byKey.get(dimension.field)}
-                onChangeLabel={(label) => changeLabel(dimension.field, label)}
-                onRemove={() => remove(dimension.field)}
+                taken={new Set(names.filter((name) => name !== dimension.label))}
+                onChange={(label) => rename(dimension.label, label)}
+                onRemove={() => remove(dimension.label)}
               />
             ))}
           </div>
         </SortableList>
       )}
 
-      {available.length > 0 ? (
-        <div className="flex flex-wrap gap-1">
-          {available.map((field) => (
-            <button
-              key={field.key}
-              type="button"
-              onClick={() => add(field.key)}
-              disabled={selected.length >= RADAR_MAX_DIMENSIONS}
-              title={field.hint === undefined ? undefined : `字段类型：${field.hint}`}
-              className={`${CHIP} disabled:opacity-40`}
-            >
-              + {field.label}
-            </button>
-          ))}
-        </div>
-      ) : null}
-
-      {numericCount === 0 ? (
-        <p className="text-caption text-ink-faint">
-          {host === 'note'
-            ? allFields.length === 0
-              ? '先在「基本信息」里选一个带字段的组件。'
-              : '基本信息组件里还没有数字字段。'
-            : '先在字段表里把字段类型设为「数字」。'}
-        </p>
-      ) : null}
+      <div className="flex items-center gap-1">
+        <input
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') {
+              event.preventDefault()
+              add()
+            }
+          }}
+          placeholder={full ? '最多 8 个维度' : '加一个轴名，回车'}
+          disabled={full}
+          aria-label="新增轴名"
+          className="h-6 min-w-0 flex-1 border-b border-line bg-transparent text-caption text-ink placeholder:text-ink-faint focus:border-line-hover focus:outline-none disabled:opacity-50"
+        />
+        <button
+          type="button"
+          onClick={add}
+          disabled={full || draft.trim() === '' || names.includes(draft.trim())}
+          className={`${ADD_ACTION} disabled:opacity-40`}
+        >
+          <Plus size={12} strokeWidth={2} />
+          添加
+        </button>
+      </div>
     </div>
   )
 }
@@ -617,7 +566,6 @@ export function TemplateComponentParams({
       ) : null}
       {dimensionDefs.length > 0 ? (
         <TemplateRadarDimensions
-          doc={doc}
           component={component}
           onChange={(next) => onChange('dimensions', next)}
         />

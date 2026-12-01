@@ -139,7 +139,6 @@ export function TemplateParamPanel({
               ? [
                   <TemplateRadarDimensions
                     key={`${active.doc.id}-dimensions`}
-                    doc={active.doc}
                     component={component}
                     onChange={(next) => {
                       void setTemplateComponentParams(active.doc.id, componentId, { dimensions: next }).catch(

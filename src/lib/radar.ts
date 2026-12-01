@@ -13,12 +13,28 @@ export const RADAR_DEFAULT_SCALE = 10
 export const RADAR_MAX_DIMENSIONS = 8
 export const RADAR_MIN_DIMENSIONS = 3
 
+/** 轴名长度上限（模板参数校验与读取侧共用同一个数） */
+export const RADAR_MAX_LABEL = 24
+
+/** 一条维度配置 → 轴名。老数据里有 `field`（当初绑的字段键），新数据只有 `label`。 */
+function axisNameOf(item: unknown): string {
+  if (typeof item === 'string') return item.trim().slice(0, RADAR_MAX_LABEL)
+  if (item === null || typeof item !== 'object') return ''
+  const record = item as { field?: unknown; label?: unknown }
+  const label = typeof record.label === 'string' ? record.label.trim() : ''
+  if (label !== '') return label.slice(0, RADAR_MAX_LABEL)
+  return typeof record.field === 'string' ? record.field.trim().slice(0, RADAR_MAX_LABEL) : ''
+}
+
 /**
  * 组件参数里的维度（有序、去空、去重、封顶 8 个）。
  *
- * 兼容两种形态：
- * - 新：`[{ field: '力量', label: '物理' }]`
- * - 旧：`['力量', '敏捷']`（`label` 空 = 回落字段显示名）
+ * **轴名就是一切**：它既是图上显示的标签，也是数值的落盘键
+ * （frontmatter 里 `力量: 8`）。不再绑字段表 / 基本信息组件 —— 用雷达图
+ * 不需要先建数字字段，值是雷达图自己的。
+ *
+ * 兼容老形态：`['力量', '敏捷']`、`[{ field: 'physical', label: '力量' }]`
+ * 都归一化成 `[{ label }]`（`label` 空时回落到 `field`）。
  */
 export function radarDimensionsOf(component: TemplateComponent | undefined): RadarDimensionSpec[] {
   const raw = component?.params?.dimensions
@@ -30,26 +46,13 @@ export function radarDimensionsOf(component: TemplateComponent | undefined): Rad
   const out: RadarDimensionSpec[] = []
   const seen = new Set<string>()
   for (const item of list) {
-    let field = ''
-    let label = ''
-    if (typeof item === 'string') {
-      field = item.trim()
-    } else if (item !== null && typeof item === 'object') {
-      const record = item as { field?: unknown; label?: unknown }
-      field = typeof record.field === 'string' ? record.field.trim() : ''
-      label = typeof record.label === 'string' ? record.label.trim() : ''
-    }
-    if (field === '' || seen.has(field)) continue
-    seen.add(field)
-    out.push(label === '' ? { field } : { field, label })
+    const label = axisNameOf(item)
+    if (label === '' || seen.has(label)) continue
+    seen.add(label)
+    out.push({ label })
     if (out.length >= RADAR_MAX_DIMENSIONS) break
   }
   return out
-}
-
-/** 轴名：优先组件里配的 label，其次字段显示名，最后字段键 */
-export function radarDimensionLabel(spec: RadarDimensionSpec, fieldLabel?: string): string {
-  return spec.label?.trim() || fieldLabel?.trim() || spec.field
 }
 
 /** 统一刻度上限；参数写坏 / 小于 1 时回到 10 */
@@ -92,7 +95,7 @@ export function radarValueIssue(raw: string | undefined, max: number): string | 
 }
 
 export interface RadarDatum {
-  /** 自建字段键 */
+  /** 轴名（同时是这条数值的落盘键） */
   key: string
   /** 轴上显示的名字 */
   label: string

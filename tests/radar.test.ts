@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
   parseRadarValue,
-  radarDimensionLabel,
   radarDimensionsOf,
   radarGeometry,
   radarScaleOf,
@@ -9,36 +8,34 @@ import {
   radarValueIssue,
 } from '@/lib/radar'
 import { templateAcceptsParam, validateTemplateParams } from '@/lib/templates/params'
+import { collectRadarAxisKeys } from '@/lib/templates/fields'
 import type { TemplateComponent, TemplateDoc } from '@/lib/templates/types'
 
-function component(params: TemplateComponent['params']): TemplateComponent {
-  return { id: 'radar', enabled: true, params }
+function component(params: Record<string, unknown>): TemplateComponent {
+  // 老结构（`{ field, label? }` / 逗号串）要能读，所以这里按 unknown 传参
+  return { id: 'radar', enabled: true, params: params as TemplateComponent['params'] }
 }
 
 describe('雷达图模型', () => {
-  it('维度：有序、去空、去重、封顶 8 个，并保留轴名', () => {
+  it('维度：有序、去空、去重、封顶 8 个，轴名即落盘键', () => {
     expect(
       radarDimensionsOf(component({ dimensions: ['力量', ' ', '敏捷', '力量', '智力'] })),
-    ).toEqual([{ field: '力量' }, { field: '敏捷' }, { field: '智力' }])
+    ).toEqual([{ label: '力量' }, { label: '敏捷' }, { label: '智力' }])
     expect(
       radarDimensionsOf(component({ dimensions: Array.from({ length: 12 }, (_, index) => `d${index}`) })),
     ).toHaveLength(8)
     // 老写法：逗号串也认
     expect(radarDimensionsOf(component({ dimensions: '力量,敏捷、智力' }))).toEqual([
-      { field: '力量' },
-      { field: '敏捷' },
-      { field: '智力' },
+      { label: '力量' },
+      { label: '敏捷' },
+      { label: '智力' },
     ])
-    // 新写法：字段键与轴名分开
+    // 老写法：字段键 + 轴名分开的，轴名优先；没有轴名就用字段键
     expect(
-      radarDimensionsOf(component({ dimensions: [{ field: '力量', label: '物理' }, { field: '敏捷' }] })),
-    ).toEqual([{ field: '力量', label: '物理' }, { field: '敏捷' }])
-  })
-
-  it('轴名优先用维度 label，其次字段显示名，最后字段键', () => {
-    expect(radarDimensionLabel({ field: '物理强度', label: '力量' }, '旧字段名')).toBe('力量')
-    expect(radarDimensionLabel({ field: '物理强度' }, '旧字段名')).toBe('旧字段名')
-    expect(radarDimensionLabel({ field: '物理强度', label: '  ' }, '')).toBe('物理强度')
+      radarDimensionsOf(component({ dimensions: [{ field: 'physical', label: '力量' }, { field: '敏捷' }] })),
+    ).toEqual([{ label: '力量' }, { label: '敏捷' }])
+    // 轴名超长截到 24，与模板参数校验同一个上限
+    expect(radarDimensionsOf(component({ dimensions: ['一'.repeat(40)] }))[0].label).toHaveLength(24)
   })
 
   it('刻度回落 10，非法值不炸', () => {
@@ -95,8 +92,8 @@ describe('雷达图模型', () => {
     expect(markup).toContain('currentColor')
   })
 
-  it('参数契约：结构化维度可往返校验，旧字符串数组也放行', () => {
-    const withStructured: TemplateDoc = {
+  it('参数契约：轴名数组可往返校验，旧结构也放行', () => {
+    const withAxes: TemplateDoc = {
       id: 'character',
       name: '角色',
       aliases: [],
@@ -104,16 +101,34 @@ describe('雷达图模型', () => {
         {
           id: 'radar',
           enabled: true,
-          params: { dimensions: [{ field: '力量', label: '物理' }] },
+          params: { dimensions: [{ label: '力量' }, { label: '敏捷' }] },
         },
       ],
     }
-    expect(validateTemplateParams(withStructured)).toEqual([])
-    const withLegacy: TemplateDoc = {
-      ...withStructured,
+    expect(validateTemplateParams(withAxes)).toEqual([])
+    const withStrings: TemplateDoc = {
+      ...withAxes,
       components: [{ id: 'radar', enabled: true, params: { dimensions: ['力量'] } }],
     }
-    expect(validateTemplateParams(withLegacy)).toEqual([])
+    expect(validateTemplateParams(withStrings)).toEqual([])
+    const withLegacyFields: TemplateDoc = {
+      ...withAxes,
+      components: [
+        {
+          id: 'radar',
+          enabled: true,
+          params: { dimensions: [{ field: 'physical', label: '力量' }] } as unknown as TemplateComponent['params'],
+        },
+      ],
+    }
+    expect(validateTemplateParams(withLegacyFields)).toEqual([])
+    const duplicated: TemplateDoc = {
+      ...withAxes,
+      components: [
+        { id: 'radar', enabled: true, params: { dimensions: [{ label: '力量' }, { label: '力量' }] } },
+      ],
+    }
+    expect(validateTemplateParams(duplicated).length).toBeGreaterThan(0)
   })
 
   it('参数契约：角色可选、笔记可选、事件不可选', () => {
@@ -129,5 +144,44 @@ describe('雷达图模型', () => {
       ],
     }
     expect(templateAcceptsParam('custom-note', 'radar', noteDoc)).toBe(true)
+  })
+})
+
+describe('雷达图轴名登记', () => {
+  const doc = (id: string, name: string, extra: TemplateComponent[] = []): TemplateDoc => ({
+    id,
+    name,
+    aliases: [],
+    components: [
+      { id: 'radar', enabled: true, params: { dimensions: [{ label: '力量' }, { label: '敏捷' }] } },
+      ...extra,
+    ],
+  })
+
+  it('角色轴落 character、笔记轴落 worldEntry', () => {
+    expect(collectRadarAxisKeys([doc('character', '角色'), doc('custom-note', '笔记', [{ id: 'body', enabled: true }])]))
+      .toEqual({ character: ['力量', '敏捷'], worldEntry: ['力量', '敏捷'] })
+  })
+
+  it('组件禁用也登记 —— 禁用只是不显示，盘上的值不该被当陌生键丢掉', () => {
+    const disabled: TemplateDoc = {
+      id: 'character',
+      name: '角色',
+      aliases: [],
+      components: [
+        { id: 'radar', enabled: false, params: { dimensions: [{ label: '幸运' }] } },
+      ],
+    }
+    expect(collectRadarAxisKeys([disabled]).character).toEqual(['幸运'])
+  })
+
+  it('没接线的宿主（事件 / 国家）与没有雷达图的模板都不产生键', () => {
+    expect(
+      collectRadarAxisKeys([
+        doc('event', '事件'),
+        doc('country', '国家'),
+        { id: 'custom-note', name: '笔记', aliases: [], components: [{ id: 'body', enabled: true }] },
+      ]),
+    ).toEqual({ character: [], worldEntry: [] })
   })
 })

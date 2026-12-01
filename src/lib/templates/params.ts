@@ -15,6 +15,7 @@ import type {
   TemplateDoc,
   TemplateParamValue,
 } from './types'
+import { RADAR_MAX_LABEL } from '@/lib/radar'
 
 export type { TemplateParamValue } from './types'
 
@@ -161,8 +162,8 @@ export const TEMPLATE_PARAM_SCHEMA: Partial<Record<TemplateComponentId, Template
       options: [5, 10, 100].map((value) => ({ value, label: `0–${value}` })),
     },
     {
-      // 有序维度：`{ field, label? }`。`field` 绑实体已有的数字自建字段，
-      // `label` 是这张图里的轴名（空 = 用字段显示名）；值仍不另存。
+      // 有序维度：只有轴名 `{ label }`。轴名同时是数值的落盘键（frontmatter
+      // 属性名），与字段表 / 基本信息组件无关 —— 值属于雷达图自己。
       key: 'dimensions',
       label: '维度',
       kind: 'dimensions',
@@ -348,7 +349,7 @@ export function validateTemplateParams(doc: TemplateDoc): string[] {
         continue
       }
       if (def.kind === 'dimensions') {
-        // 旧模板还可能有逗号串；读取侧会归一化，这里也放行
+        // 旧模板可能是逗号串或 `{ field, label? }`；读取侧会归一化成 `{ label }`，这里也放行
         const list: unknown = typeof value === 'string' ? value.split(/[,，、]/) : value
         if (!Array.isArray(list)) {
           errors.push(`「${doc.name}」的「${component.id}.${key}」必须是维度数组`)
@@ -360,24 +361,25 @@ export function validateTemplateParams(doc: TemplateDoc): string[] {
             typeof item === 'object' && item !== null
               ? (item as { field?: unknown; label?: unknown })
               : null
-          const field =
+          const label =
             typeof item === 'string'
               ? item.trim()
-              : typeof record?.field === 'string'
-                ? record.field.trim()
-                : ''
-          const label = typeof record?.label === 'string' ? record.label.trim() : ''
-          if (field === '') {
-            errors.push(`「${doc.name}」的「${component.id}.${key}」里有空字段`)
+              : typeof record?.label === 'string' && record.label.trim() !== ''
+                ? record.label.trim()
+                : typeof record?.field === 'string'
+                  ? record.field.trim()
+                  : ''
+          if (label === '') {
+            errors.push(`「${doc.name}」的「${component.id}.${key}」里有空轴名`)
             continue
           }
-          if (seen.has(field)) {
-            errors.push(`「${doc.name}」的「${component.id}.${key}」重复字段：${field}`)
+          if (seen.has(label)) {
+            errors.push(`「${doc.name}」的「${component.id}.${key}」重复轴名：${label}`)
             continue
           }
-          seen.add(field)
-          if (label.length > 24) {
-            errors.push(`「${doc.name}」的「${component.id}.${key}.${field}」轴名太长`)
+          seen.add(label)
+          if (label.length > RADAR_MAX_LABEL) {
+            errors.push(`「${doc.name}」的「${component.id}.${key}.${label}」轴名太长`)
           }
         }
         if (list.length > 8) {

@@ -11,6 +11,7 @@
 import type { TemplateDoc } from './types'
 import { isNoteTemplate } from './note'
 import { getInfoGroups, isSpecialInfoFieldType, type InfoFieldType, type InfoGroup } from './info-groups'
+import { radarDimensionsOf } from '@/lib/radar'
 
 const SPLIT = /[,，、]/
 
@@ -110,4 +111,39 @@ export function templateFieldLabels(
   const group = (groups ?? getInfoGroups()).find((item) => item.id === groupId)
   if (!group || (group.for !== undefined && group.for !== 'note')) return undefined
   return group.labels && Object.keys(group.labels).length > 0 ? { ...group.labels } : undefined
+}
+
+/**
+ * 雷达图的轴名 —— **同时是数值的落盘键**（`力量: 8`）。
+ *
+ * 轴名不属于字段表，也不会出现在「基本信息」里，所以它必须单独登记进
+ * 「模板字段」词表（`setTemplateCustomFieldKeys`），否则 `scan` 不读、`serialize` 不写：
+ * 填好的值会在重启后消失。
+ *
+ * - 角色模板的轴落 `Character.custom`（kind `character`）
+ * - 笔记模板（词条 / 宠物 / 武器 / 自建）的轴落 `WorldEntry.custom`（kind `worldEntry`）
+ * - 事件 / 国家还没接线（`support.ts` 的 `WIRED_BY_TEMPLATE`），不登记
+ *
+ * 组件被禁用也照样登记：禁用只是「不显示」，盘上的值不该因此被当成陌生键。
+ */
+export function collectRadarAxisKeys(docs: TemplateDoc[]): {
+  character: string[]
+  worldEntry: string[]
+} {
+  const character = new Set<string>()
+  const worldEntry = new Set<string>()
+  for (const doc of docs) {
+    const radar = doc.components.find((component) => component.id === 'radar')
+    if (radar === undefined) continue
+    const axes = radarDimensionsOf(radar)
+      .map((dimension) => dimension.label)
+      .filter((label) => label !== '')
+    if (axes.length === 0) continue
+    if (doc.id === 'character') {
+      for (const axis of axes) character.add(axis)
+    } else if (isNoteTemplate(doc)) {
+      for (const axis of axes) worldEntry.add(axis)
+    }
+  }
+  return { character: [...character], worldEntry: [...worldEntry] }
 }

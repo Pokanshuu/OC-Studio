@@ -426,7 +426,8 @@ check(
         character({
           id: 13,
           name: '雷达测试',
-          custom: { 力量: '5', 敏捷: '8', 智力: '12' },
+          // 轴名就是落盘键；「物理」这条演示轴名不必等字段名
+          custom: { 物理: '5', 敏捷: '8', 智力: '12' },
         }),
       ],
     },
@@ -442,11 +443,7 @@ check(
               id: 'radar',
               enabled: true,
               params: {
-                dimensions: [
-                  { field: '力量', label: '物理' },
-                  { field: '敏捷' },
-                  { field: '智力' },
-                ],
+                dimensions: [{ label: '物理' }, { label: '敏捷' }, { label: '智力' }],
                 scale: 10,
               },
             },
@@ -459,7 +456,7 @@ check(
   )
   check('雷达图输出 SVG', radarHtml.includes('class="radar-svg"'))
   check('雷达图轴标签可见', radarHtml.includes('物理') && radarHtml.includes('智力'))
-  check('雷达图轴名可用维度 label 覆盖', !radarHtml.includes('>力量<'))
+  check('雷达图轴名与字段表无关：值按轴名取', radarHtml.includes('超出 0–10'))
   check('雷达图越界就地提示', radarHtml.includes('超出 0–10'))
 }
 

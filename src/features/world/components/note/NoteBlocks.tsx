@@ -26,7 +26,7 @@ import type {
   RelationTargetKind,
 } from '@/components/shared/relations/types'
 import { AvatarBlock, GalleryBlock, ImageBlock, RadarBlock, SummaryBlock } from '@/components/shared/template-blocks'
-import { radarDimensionLabel, radarDimensionsOf } from '@/lib/radar'
+import { radarDimensionsOf } from '@/lib/radar'
 import { useSettingsTrigger } from '@/components/layout/SettingsTriggerContext'
 import { updateEntry } from '../../services'
 import type { WorldFormData } from '../../types'
@@ -216,27 +216,27 @@ export function NoteImageBlock({
 }
 
 /**
- * 雷达图（笔记宿主）：维度键 → `WorldEntry.custom` 的数值。
- * 自定义字段的显示名来自模板选中的基本信息组件；没有别名时退回键名本身。
+ * 雷达图（笔记宿主）：轴名 → `WorldEntry.custom` 的数值。
+ *
+ * 轴名由雷达图自己维护（模板参数里配），同时就是 `custom` 的键 / frontmatter 属性名 ——
+ * 不依赖「基本信息」组件，笔记模板没有基本信息块也能用。
  */
 export function NoteRadarBlock({
   component,
   template,
   custom,
   onCustomChange,
-  fieldLabels,
 }: {
   component: TemplateComponent
   template: TemplateDoc
   custom: Record<string, string>
   onCustomChange: (next: Record<string, string>) => void
-  fieldLabels?: Record<string, string>
 }) {
   const { openSettings } = useSettingsTrigger()
   const dimensions = radarDimensionsOf(component).map((spec) => ({
-    key: spec.field,
-    label: radarDimensionLabel(spec, fieldLabels?.[spec.field]),
-    raw: custom[spec.field] ?? '',
+    key: spec.label,
+    label: spec.label,
+    raw: custom[spec.label] ?? '',
   }))
 
   const scale = Number(componentParam(component, 'scale', 10))
