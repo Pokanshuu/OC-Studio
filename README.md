@@ -2,7 +2,7 @@
 
 本地优先的原创角色（OC）与世界观创作工作台。
 
-当前源码版本：**v0.20.5-beta**
+当前源码版本：**v0.20.6-beta**
 **不保证对旧版本（v0.19.2 及更早）的备份与笔记库、以及 OC-editor 的兼容性**。升级前请先复制一份笔记库。
 >
 > - 安装包与本版本说明：[GitHub Releases](https://github.com/Pokanshuu/OC-Studio/releases)

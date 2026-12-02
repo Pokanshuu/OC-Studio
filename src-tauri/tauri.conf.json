@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "OC Studio",
-  "version": "0.20.5-beta",
+  "version": "0.20.6-beta",
   "identifier": "com.ocstudio.ocstudio",
   "build": {
     "frontendDist": "../out",
@@ -41,7 +41,7 @@
     "targets": ["nsis", "msi"],
     "windows": {
       "wix": {
-        "version": "0.20.5"
+        "version": "0.20.6"
       }
     },
     "icon": [

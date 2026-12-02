@@ -6,7 +6,7 @@ This version has breaking changes — APIs, conventions, and file structure may 
 
 # OC Studio
 
-**v0.20.5-beta** — 本地优先的原创角色（OC）与世界观创作工作台。
+**v0.20.6-beta** — 本地优先的原创角色（OC）与世界观创作工作台。
 
 ## 项目身份
 - Next.js 16 (App Router) + TypeScript strict + Tailwind CSS v4 + shadcn/ui
@@ -215,7 +215,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --lib         # 含 IPC 线格�
 - `opencode.json` — OpenCode 核心配置
 - `.opencode/skills/` — 6 个技能文件（guide, coding, design, codebase, prd, sync）
 - `package.json` — 依赖和脚本
-- `src-tauri/tauri.conf.json` — 打包目标 `nsis` + `msi`；`bundle.windows.wix.version` 必须是纯数字（Windows Installer 不接受 `-beta` 后缀），发版改版本号时这里一起改（当前 `0.20.5`，应用内版本由 `package.json` 的 `0.20.5-beta` 决定）
+- `src-tauri/tauri.conf.json` — 打包目标 `nsis` + `msi`；`bundle.windows.wix.version` 必须是纯数字（Windows Installer 不接受 `-beta` 后缀），发版改版本号时这里一起改（当前 `0.20.6`，应用内版本由 `package.json` 的 `0.20.6-beta` 决定）
 - `scripts/msix.ps1`（`npm run tauri:build:msix`）— **微软商店包**。Tauri 只出 msi / nsis，商店收 MSIX，所以这里手工组包：`tauri build --no-bundle` 出 `app.exe` → 生成 `AppxManifest.xml` + 图标 + `resources.pri`（`makepri`）→ `makeappx pack` → `signtool` 签名 → **把已签名的 .msix 压成 zip、改名 `.msixupload`**。产物在 `src-tauri/target/release/msix/`。
   - 商店身份（Partner Center › 产品标识，已固定）：`Identity/Name = Pokanshuu.OCStudio`，`Identity/Publisher = CN=C585EFD6-1C30-48E8-A8B0-2F1DD03460DB`，包系列名 `Pokanshuu.OCStudio_bhwwq0v85wsey`。发包用：
     `npm run tauri:build:msix -- -Publisher "CN=C585EFD6-1C30-48E8-A8B0-2F1DD03460DB" -MakeCert`
