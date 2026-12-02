@@ -51,7 +51,7 @@ export const TEMPLATE_COMPONENTS: ComponentMeta[] = [
     label: '雷达图',
     level: 'block',
     params: ['view', 'scale', 'dimensions', 'title'],
-    note: '数值自建字段的可视化；表格可编辑，图表只读',
+    note: '轴名即落盘键；维度在编辑器的雷达图区块里改，表格可编辑、图表只读',
   },
   { id: 'summary', label: '简介', level: 'block' },
   { id: 'body', label: '正文', level: 'block', note: '无标题行，位置可排' },

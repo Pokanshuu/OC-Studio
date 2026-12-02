@@ -31,7 +31,7 @@ export interface TemplateParamDef {
    * `choice` = 行内分段按钮；
    * `group` = 选中的基本信息组件 id（值域是用户数据，不在这里枚举）；
    * `fields` = 字符串数组（旧的内联字段表，只读兼容）；
-   * `dimensions` = 雷达图维度（`{ field, label? }[]`，字段 + 轴名 + 顺序）；
+   * `dimensions` = 雷达图维度（`{ label }[]`，轴名 + 顺序；**在编辑器里就地改**，设置里不画）；
    * `text` = 自由文本（正文预设的 Markdown。编辑器是独立配置面，不进编排行）
    */
   kind: 'choice' | 'group' | 'fields' | 'dimensions' | 'text'

@@ -15,7 +15,7 @@ import { TemplateRenderer } from '@/components/shared/TemplateRenderer'
 import { useTemplates } from '@/lib/templates/store'
 import { componentLabel, componentParam } from '@/lib/templates/params'
 import { radarDimensionsOf } from '@/lib/radar'
-import { useSettingsTrigger } from '@/components/layout/SettingsTriggerContext'
+import { useRadarDimensionsWriter } from '@/components/shared/use-radar-dimensions'
 import { TITLE_INPUT } from '@/lib/ui-tokens'
 import type { CharacterForm } from '../hooks/useCharacterForm'
 import { CharacterInfoSection } from './CharacterInfoSection'
@@ -54,7 +54,6 @@ export function CharacterFrontmatter({
   body,
 }: CharacterFrontmatterProps) {
   const { templates } = useTemplates()
-  const { openSettings } = useSettingsTrigger()
   const template = templates.find((doc) => doc.id === 'character')
 
   // 相册列数：模板参数 `columns` 优先，缺省按布局 3 / 4
@@ -78,8 +77,10 @@ export function CharacterFrontmatter({
   ) ?? false
 
   // 雷达图：轴名 / 刻度 / 默认视图都来自模板参数；轴名同时是落盘键 —— 值读写
-  // `form.custom[轴名]`，与「基本信息」字段表无关（模板里加轴就能填，不必先建数字字段）
+  // `form.custom[轴名]`，与「基本信息」字段表无关（加轴就能填，不必先建数字字段）。
+  // 维度在编辑器的雷达图区块里就地改（写模板参数），不再跳设置。
   const radarComponent = template?.components.find((component) => component.id === 'radar')
+  const writeRadarDimensions = useRadarDimensionsWriter(template)
   const radarDimensions = radarDimensionsOf(radarComponent).map((spec) => ({
     key: spec.label,
     label: spec.label,
@@ -94,7 +95,7 @@ export function CharacterFrontmatter({
       showTitle={componentParam(radarComponent, 'title', true) !== false}
       title={componentLabel(radarComponent) || '能力图'}
       onValueChange={(key, value) => form.setCustomValue(key, value)}
-      onConfigure={() => openSettings('world', 'templates', 'character')}
+      onDimensionsChange={writeRadarDimensions}
     />
   )
 

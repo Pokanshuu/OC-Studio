@@ -27,7 +27,7 @@ import type {
 } from '@/components/shared/relations/types'
 import { AvatarBlock, GalleryBlock, ImageBlock, RadarBlock, SummaryBlock } from '@/components/shared/template-blocks'
 import { radarDimensionsOf } from '@/lib/radar'
-import { useSettingsTrigger } from '@/components/layout/SettingsTriggerContext'
+import { useRadarDimensionsWriter } from '@/components/shared/use-radar-dimensions'
 import { updateEntry } from '../../services'
 import type { WorldFormData } from '../../types'
 import { useNoteLinks } from '../../hooks/useNoteLinks'
@@ -218,8 +218,8 @@ export function NoteImageBlock({
 /**
  * 雷达图（笔记宿主）：轴名 → `WorldEntry.custom` 的数值。
  *
- * 轴名由雷达图自己维护（模板参数里配），同时就是 `custom` 的键 / frontmatter 属性名 ——
- * 不依赖「基本信息」组件，笔记模板没有基本信息块也能用。
+ * 轴名由雷达图自己维护（**在编辑界面就地改**，写模板参数），同时就是 `custom` 的键 /
+ * frontmatter 属性名 —— 不依赖「基本信息」组件，笔记模板没有基本信息块也能用。
  */
 export function NoteRadarBlock({
   component,
@@ -232,7 +232,7 @@ export function NoteRadarBlock({
   custom: Record<string, string>
   onCustomChange: (next: Record<string, string>) => void
 }) {
-  const { openSettings } = useSettingsTrigger()
+  const writeDimensions = useRadarDimensionsWriter(template)
   const dimensions = radarDimensionsOf(component).map((spec) => ({
     key: spec.label,
     label: spec.label,
@@ -248,7 +248,7 @@ export function NoteRadarBlock({
       showTitle={componentParam(component, 'title', true) !== false}
       title={componentLabel(component) || '能力图'}
       onValueChange={(key, value) => onCustomChange({ ...custom, [key]: value })}
-      onConfigure={() => openSettings('world', 'templates', template.id)}
+      onDimensionsChange={writeDimensions}
     />
   )
 }

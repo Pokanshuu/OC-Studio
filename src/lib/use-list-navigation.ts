@@ -9,8 +9,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
  * **方向键移动、Ctrl / Shift 多选、Delete 删除、右键对选中项出菜单**。
  * 本文件的 hook 把这一层做全，列表项自己不用再写 `role="button"` 与 `onKeyDown`。
  *
- * 刻意保留「**单击即打开**」（Notion / Obsidian 的文件列表也是这样）：
- * 单击 = 选中 + 打开，Ctrl 单击 = 只切换选中，Shift 单击 = 从锚点选一段。
+ * 刻意保留「**单击即打开**」（Notion / Obsidian 的文件列表也是这样），
+ * 但**打开不留选中态**：单击只是打开，回来时不亮那一圈（那是「刚才选中过」的残留，
+ * 会让人以为点空了）。多选只由 Ctrl / Shift 建立。
  *
  * 与 dnd-kit 共存：`list-dnd.tsx` 的 `KeyboardSensor` 只在**拖拽手柄**上挂监听
  * （桌面 `activation='handle'`，`listeners` 只 spread 到手柄那个按钮上），
@@ -311,10 +312,12 @@ export function useListNavigation<Id extends number | string>({
         setFocusedId(id)
         return
       }
-      // 桌面习惯：单击 = 选中这一项并打开（列表会立刻切走，选中态留给回来时看）
+      // 桌面习惯：单击 = 打开（列表会立刻切走）。
+      // **不留选中态**：回来时还亮着一圈，会被读成「刚才那一下没点开」。
+      // 多选只由 Ctrl / Shift 建立；Delete / 右键在选中集为空时回落到焦点项。
       setFocusedId(id)
       anchorRef.current = id
-      setSelectedIds(new Set([id]))
+      setSelectedIds(new Set<Id>())
       onOpen(id)
     },
     [enabled, onOpen, toggle, selectRange],

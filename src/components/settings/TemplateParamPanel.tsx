@@ -9,6 +9,9 @@
  *
  * 参数的可编范围**完全由契约决定**（`lib/templates/params.ts`）：
  * `templateParamsFor` 说没有消费方就不出现，这里不自己写一份白名单。
+ *
+ * 雷达图的**维度不在这里**：轴名跟着数据走，在编辑器的雷达图区块里就地改
+ * （`shared/RadarDimensionEditor.tsx`）；这个面板只留刻度 / 默认视图 / 标题。
  */
 import { useMemo, useState } from 'react'
 import { ArrowLeft, ChevronRight } from 'lucide-react'
@@ -16,7 +19,7 @@ import { toast } from 'sonner'
 import { templateParamsFor, type TemplateParamDef } from '@/lib/templates/params'
 import { setTemplateComponentParams, useTemplates } from '@/lib/templates/store'
 import { COMPONENT_BY_ID } from '@/lib/templates/registry'
-import { TemplateRadarDimensions, TemplateTextParamRow } from '@/components/shared/TemplateParams'
+import { TemplateTextParamRow } from '@/components/shared/TemplateParams'
 import type { TemplateComponentId, TemplateDoc } from '@/lib/templates/types'
 import { CHIP, CHIP_ON, ICON_BTN } from '@/lib/ui-tokens'
 
@@ -74,11 +77,19 @@ export function TemplateParamPanel({
   const { templates } = useTemplates()
   const [activeId, setActiveId] = useState<string | null>(null)
 
-  /** 只有真正消费这组参数的模板才出现（契约说了算，不在这里另写一份名单） */
+  /**
+   * 只有真正消费这组参数的模板才出现（契约说了算，不在这里另写一份名单）。
+   *
+   * 维度（`kind: 'dimensions'`）不计入：它不在这个面板里出现（编辑器的雷达图
+   * 区块就地改），算进「N 项」会点进去少一项。
+   */
   const rows = useMemo(
     () =>
       templates
-        .map((doc) => ({ doc, defs: templateParamsFor(doc.id, componentId, doc) }))
+        .map((doc) => ({
+          doc,
+          defs: templateParamsFor(doc.id, componentId, doc).filter((def) => def.kind !== 'dimensions'),
+        }))
         .filter((row) => row.defs.length > 0),
     [templates, componentId],
   )
@@ -134,23 +145,8 @@ export function TemplateParamPanel({
           ))}
         {active.doc.components
           .filter((component) => component.id === componentId)
-          .flatMap((component) => [
-            ...(componentId === 'radar' && active.defs.some((def) => def.kind === 'dimensions')
-              ? [
-                  <TemplateRadarDimensions
-                    key={`${active.doc.id}-dimensions`}
-                    component={component}
-                    onChange={(next) => {
-                      void setTemplateComponentParams(active.doc.id, componentId, { dimensions: next }).catch(
-                        (err: unknown) => {
-                          toast.error('参数保存失败', { description: err instanceof Error ? err.message : String(err) })
-                        },
-                      )
-                    }}
-                  />,
-                ]
-              : []),
-            ...active.defs
+          .flatMap((component) =>
+            active.defs
               .filter((def) => def.kind === 'text')
               .map((def) => (
                 <TemplateTextParamRow
@@ -166,7 +162,7 @@ export function TemplateParamPanel({
                   }}
                 />
               )),
-          ])}
+          )}
       </div>
     </div>
   )

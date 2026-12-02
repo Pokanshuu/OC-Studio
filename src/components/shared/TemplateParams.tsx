@@ -9,10 +9,8 @@
  * 参数键 / 可选值 / 默认值来自 `lib/templates/params.ts`，这里只负责画。
  */
 import { useState } from 'react'
-import { Plus, SlidersHorizontal, X } from 'lucide-react'
+import { Plus, SlidersHorizontal } from 'lucide-react'
 import { useInfoGroups } from '@/lib/templates/info-groups'
-import { RADAR_MAX_DIMENSIONS, radarDimensionsOf } from '@/lib/radar'
-import { DragHandle, SortableList, moveId, useSortableItem } from '@/components/shared/list-dnd'
 import { toast } from 'sonner'
 import { templateParamsFor, type TemplateParamDef, type TemplateParamValue } from '@/lib/templates/params'
 import { createInfoGroup, selectableInfoGroups, type InfoGroup } from '@/lib/templates/info-groups'
@@ -23,7 +21,7 @@ import {
   type BodyGroup,
 } from '@/lib/templates/body-groups'
 import { bodyGroupIdOfTemplate } from '@/lib/templates/body-preset'
-import type { RadarDimensionSpec, TemplateComponent, TemplateDoc } from '@/lib/templates/types'
+import type { TemplateComponent, TemplateDoc } from '@/lib/templates/types'
 import { useSettingsTrigger } from '@/components/layout/SettingsTriggerContext'
 import { ADD_ACTION, CHIP, CHIP_ON, ICON_BTN, INPUT_LINE } from '@/lib/ui-tokens'
 
@@ -112,179 +110,6 @@ export function TemplateTextParamRow({
         aria-label={def.label}
         className={`${INPUT_LINE} max-w-[180px]`}
       />
-    </div>
-  )
-}
-
-/**
- * 一行维度：拖拽手柄 + 轴名输入 + 移除。
- *
- * **轴名就是落盘键**：改轴名等于换一个 frontmatter 属性，旧名的值不会跟过来
- * （文件里旧值仍然留着，不删）。所以这里在失焦 / 回车时一次性提交，
- * 不每敲一个字写一次模板文件；空名或与其它轴重名会被拒绝（轴名是唯一键）。
- *
- * 拖拽手感与设置里的字段表 / 模板编排一致（`SortableList` + `useSortableItem`）。
- */
-function RadarDimensionRow({
-  dimension,
-  taken,
-  onChange,
-  onRemove,
-}: {
-  dimension: RadarDimensionSpec
-  /** 其它轴已占用的名字（重名要挡住） */
-  taken: ReadonlySet<string>
-  onChange: (label: string) => void
-  onRemove: () => void
-}) {
-  const { setNodeRef, style, attributes, listeners } = useSortableItem(dimension.label, false)
-  const [draft, setDraft] = useState(dimension.label)
-  const [invalid, setInvalid] = useState(false)
-
-  const commit = (): void => {
-    const next = draft.trim()
-    if (next === dimension.label) {
-      setInvalid(false)
-      return
-    }
-    if (next === '' || taken.has(next)) {
-      setInvalid(true)
-      return
-    }
-    setInvalid(false)
-    onChange(next)
-  }
-
-  return (
-    <div ref={setNodeRef} style={style} className="row-rule flex items-center gap-1 py-1">
-      <DragHandle handleProps={{ attributes, listeners }} />
-      <input
-        value={draft}
-        onChange={(event) => {
-          setDraft(event.target.value)
-          setInvalid(false)
-        }}
-        onBlur={commit}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter') event.currentTarget.blur()
-          if (event.key === 'Escape') {
-            setDraft(dimension.label)
-            setInvalid(false)
-            event.currentTarget.blur()
-          }
-        }}
-        placeholder="轴名（如 力量）"
-        aria-label={`轴名：${dimension.label}`}
-        aria-invalid={invalid || undefined}
-        className="h-6 min-w-0 flex-1 border-b border-line bg-transparent text-caption text-ink placeholder:text-ink-faint focus:border-line-hover focus:outline-none aria-[invalid]:border-error"
-      />
-      <button
-        type="button"
-        onClick={() => {
-          // 撤销这次输入，避免删行后输入框里还挂着别的轴的名字
-          setDraft(dimension.label)
-          onRemove()
-        }}
-        aria-label={`移除 ${dimension.label}`}
-        className={`${ICON_BTN} hover:text-error`}
-      >
-        <X size={13} strokeWidth={2} />
-      </button>
-    </div>
-  )
-}
-
-/**
- * 雷达图的维度：**自己维护轴名，不挑字段**。
- *
- * 与「基本信息」彻底解耦：这里只有轴名（同时是数值的落盘键），
- * 不读字段表、不读基本信息组件 —— 用雷达图不需要先建数字字段。
- * 数值在条目自己的雷达块表格里填，落成 frontmatter 属性（`力量: 8`）。
- *
- * 有序、最多 8 个；新增用底部输入框回车，改名 / 删行在行内。
- */
-export function TemplateRadarDimensions({
-  component,
-  onChange,
-}: {
-  component: TemplateComponent
-  onChange: (next: RadarDimensionSpec[]) => void
-}) {
-  const selected = radarDimensionsOf(component)
-  const [draft, setDraft] = useState('')
-  const names = selected.map((dimension) => dimension.label)
-  const full = selected.length >= RADAR_MAX_DIMENSIONS
-
-  const add = (): void => {
-    const label = draft.trim()
-    if (label === '' || names.includes(label) || full) return
-    setDraft('')
-    onChange([...selected, { label }])
-  }
-  const remove = (label: string): void => {
-    onChange(selected.filter((dimension) => dimension.label !== label))
-  }
-  const rename = (from: string, to: string): void => {
-    onChange(selected.map((dimension) => (dimension.label === from ? { label: to } : dimension)))
-  }
-  const reorder = (activeId: number | string, overId: number | string): void => {
-    const byName = new Map(selected.map((dimension) => [dimension.label, dimension]))
-    const next = moveId(names, String(activeId), String(overId))
-    onChange(next.map((name) => byName.get(name)).filter((item): item is RadarDimensionSpec => item !== undefined))
-  }
-
-  return (
-    <div className="flex flex-col gap-2 border-b border-line px-3 py-2">
-      <div className="flex items-baseline justify-between gap-2">
-        <span className="text-ui text-ink">维度</span>
-        <span className="text-micro text-ink-faint">
-          {selected.length}/{RADAR_MAX_DIMENSIONS} · 建议 3–8 个
-        </span>
-      </div>
-
-      {selected.length === 0 ? (
-        <p className="text-caption text-ink-faint">还没加维度。轴名就是条目的属性名（如「力量」）。</p>
-      ) : (
-        <SortableList ids={names} onReorder={reorder} layout="list">
-          <div className="flex flex-col rules-end">
-            {selected.map((dimension) => (
-              <RadarDimensionRow
-                key={dimension.label}
-                dimension={dimension}
-                taken={new Set(names.filter((name) => name !== dimension.label))}
-                onChange={(label) => rename(dimension.label, label)}
-                onRemove={() => remove(dimension.label)}
-              />
-            ))}
-          </div>
-        </SortableList>
-      )}
-
-      <div className="flex items-center gap-1">
-        <input
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') {
-              event.preventDefault()
-              add()
-            }
-          }}
-          placeholder={full ? '最多 8 个维度' : '加一个轴名，回车'}
-          disabled={full}
-          aria-label="新增轴名"
-          className="h-6 min-w-0 flex-1 border-b border-line bg-transparent text-caption text-ink placeholder:text-ink-faint focus:border-line-hover focus:outline-none disabled:opacity-50"
-        />
-        <button
-          type="button"
-          onClick={add}
-          disabled={full || draft.trim() === '' || names.includes(draft.trim())}
-          className={`${ADD_ACTION} disabled:opacity-40`}
-        >
-          <Plus size={12} strokeWidth={2} />
-          添加
-        </button>
-      </div>
     </div>
   )
 }
@@ -536,6 +361,9 @@ function BodyGroupPicker({
 /**
  * 一个组件能编的全部参数。`info` 走组件选择器；其余组件走轻量参数行。
  * 没登记 / 没有消费方的组件返回 `null`（调用方据此决定是否显示设置按钮）。
+ *
+ * **维度不在这里**（`kind: 'dimensions'`）：雷达图的轴名在编辑器的雷达图区块里
+ * 就地改（`shared/RadarDimensionEditor.tsx`）—— 配置跟着数据走，不在设置里配。
  */
 export function TemplateComponentParams({
   doc,
@@ -558,17 +386,10 @@ export function TemplateComponentParams({
   if (defs.length === 0) return null
   const choiceDefs = defs.filter((def) => def.kind === 'choice')
   const textDefs = defs.filter((def) => def.kind === 'text')
-  const dimensionDefs = defs.filter((def) => def.kind === 'dimensions')
   return (
     <div className="flex flex-col">
       {choiceDefs.length > 0 ? (
         <TemplateParamRow component={component} defs={choiceDefs} onChange={onChange} />
-      ) : null}
-      {dimensionDefs.length > 0 ? (
-        <TemplateRadarDimensions
-          component={component}
-          onChange={(next) => onChange('dimensions', next)}
-        />
       ) : null}
       {textDefs.map((def) => (
         <TemplateTextParamRow
