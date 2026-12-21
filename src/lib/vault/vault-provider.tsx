@@ -14,6 +14,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { open as openFolderDialog } from '@tauri-apps/plugin-dialog'
 import { toast } from 'sonner'
 
+import { beginTemporaryDb, usingTemporaryDb } from '@/lib/db'
 import { notifyDataUpdated } from '@/lib/data-events'
 import { flushPendingSaves } from '@/lib/pending-saves'
 import type { MergeStrategy } from '@/lib/import'
@@ -77,6 +78,8 @@ interface VaultContextValue {
   name: string | null
   report: VaultLoadResult | null
   error: string | null
+  backupFailedPath: string | null
+  skipLegacyBackup: () => Promise<void>
   writeStatus: VaultWriteStatus
   recent: VaultRegistryEntry[]
   reportOpen: boolean
@@ -155,6 +158,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
   const [root, setRoot] = useState<string | null>(null)
   const [report, setReport] = useState<VaultLoadResult | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [backupFailedPath, setBackupFailedPath] = useState<string | null>(null)
   const [recent, setRecent] = useState<VaultRegistryEntry[]>([])
   const [writeStatus, setWriteStatus] = useState<VaultWriteStatus>(() => currentStatus())
   const [reportOpen, setReportOpen] = useState(false)
@@ -194,8 +198,10 @@ export function VaultProvider({ children }: { children: ReactNode }) {
   const openVault = useCallback(
     async (
       path: string,
-      options?: { boot?: boolean; announce?: boolean; backupLegacy?: boolean; previousRoot?: string | null },
+      options?: { boot?: boolean; announce?: boolean; backupLegacy?: boolean; temporary?: boolean; previousRoot?: string | null },
     ): Promise<boolean> => {
+      setBackupFailedPath(null)
+      let rollback: (() => void) | undefined
       try {
         const probe = await vaultFs.probe(path)
         if (!probe.exists) throw new Error('文件夹不存在，可能已被移动或删除')
@@ -205,18 +211,28 @@ export function VaultProvider({ children }: { children: ReactNode }) {
         // （「新建文件夹」尤其危险，空文件夹进去，旧的换不回来）。
         // 所以先导一份 .ocbak 落进目标文件夹；写不出来就中止 —— 宁可打不开，也不能白清。
         // 从旧数据主动落地（migrateLegacy）时跳过：数据本来就已经写进那个文件夹了。
-        if (options?.backupLegacy !== false && lastVaultPath() === null) {
+        if (options?.temporary) {
+          rollback = await beginTemporaryDb()
+          installVaultPersist()
+        } else if (!usingTemporaryDb() && options?.backupLegacy !== false && lastVaultPath() === null) {
           try {
             const backup = await backupLegacyData(path)
             if (backup !== null) {
               toast.info('旧版本数据已备份到笔记库', { description: backup })
             }
           } catch (err) {
+            if (options?.previousRoot == null) {
+              setBackupFailedPath(path)
+              setError(describeError(err))
+              setPhase('error')
+              return false
+            }
             throw new Error(`旧版本数据备份失败，已取消打开：${describeError(err)}`)
           }
         }
 
         const result = await loadVault(path)
+        rollback = undefined
         const loadedRoot = result.session.root
 
         // 素材目录沿用 vault 里已有的（如 `99.附件`），没有才用默认名
@@ -224,7 +240,9 @@ export function VaultProvider({ children }: { children: ReactNode }) {
 
         setRoot(loadedRoot)
         setReport(result)
-        rememberVault(loadedRoot)
+        // 不能记为已绑定，否则下次启动会绕过旧库保护，直接覆盖尚未备份的数据。
+        if (!usingTemporaryDb()) rememberVault(loadedRoot)
+        else toast.info('本次已跳过旧数据备份', { description: '编辑仍保存到笔记库文件夹。重启后需重新选择文件夹。' })
         setRecent(listRecentVaults())
         refreshLists()
         setPhase('ready')
@@ -237,6 +255,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
         }
         return true
       } catch (err) {
+        rollback?.()
         const message = describeError(err)
         const keepCurrent = options?.previousRoot != null
         // 换库失败：原库、原界面、原草稿都留着（用户还能继续编辑 / 重试）
@@ -372,6 +391,13 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     },
     [adoptDiskVersion],
   )
+
+  const skipLegacyBackup = useCallback(async () => {
+    if (backupFailedPath === null || root !== null || phase !== 'error') return
+    setPhase('loading')
+    setError(null)
+    await openVault(backupFailedPath, { temporary: true })
+  }, [backupFailedPath, root, phase, openVault])
 
   /**
    * 换库的统一入口：**先保存屏障，再进入 loading**。
@@ -550,6 +576,8 @@ export function VaultProvider({ children }: { children: ReactNode }) {
       name: root === null ? null : vaultNameFromPath(root),
       report,
       error,
+      backupFailedPath,
+      skipLegacyBackup,
       writeStatus,
       recent,
       reportOpen,
@@ -571,6 +599,8 @@ export function VaultProvider({ children }: { children: ReactNode }) {
       root,
       report,
       error,
+      backupFailedPath,
+      skipLegacyBackup,
       writeStatus,
       recent,
       reportOpen,

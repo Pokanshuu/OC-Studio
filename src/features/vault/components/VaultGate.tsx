@@ -27,7 +27,7 @@ import { useLegacyImport } from '../hooks/useLegacyImport'
  * 浏览器环境（不支持本地文件夹）直接透传，只用于开发时看界面。
  */
 export function VaultGate({ children }: { children: ReactNode }) {
-  const { supported, status, name, error, openFolder, createFolder, migrateLegacy } = useVault()
+  const { supported, status, name, error, backupFailedPath, skipLegacyBackup, openFolder, createFolder, migrateLegacy } = useVault()
   const [orphanCount, setOrphanCount] = useState(0)
   const { start: startLegacy, dialog: legacyDialog, migrating } = useLegacyImport()
 
@@ -55,6 +55,9 @@ export function VaultGate({ children }: { children: ReactNode }) {
       db.periods.count(),
     ]).then((counts) => {
       if (!cancelled) setOrphanCount(counts.reduce((sum, n) => sum + n, 0))
+    }).catch((err: unknown) => {
+      // 这里只是欢迎页预检，正式开库时再给出重试 / 跳过的选择。
+      if (!cancelled) console.warn('[vault] 无法检查旧版本数据', err)
     })
     return () => { cancelled = true }
   }, [supported, status])
@@ -77,6 +80,30 @@ export function VaultGate({ children }: { children: ReactNode }) {
           {migrating ? null : (
             <p className="text-micro text-ink-faint">读取文件夹并解析 Markdown 与 frontmatter</p>
           )}
+        </div>
+      </div>
+    )
+  }
+
+  if (status === 'error' && backupFailedPath) {
+    return (
+      <div className="flex h-full flex-1 flex-col items-center justify-center gap-4 px-6 text-center">
+        <p className="font-serif text-reading font-bold text-ink">无法备份旧版本数据</p>
+        <p className="max-w-md break-all text-ui text-ink-muted">{backupFailedPath}</p>
+        <p className="max-w-md text-ui text-ink">
+          跳过后只载入文件夹里的内容，不会删除或导入旧数据。编辑仍会保存到文件夹，重启后需重新选择笔记库。
+        </p>
+        <p className="max-w-md break-words text-caption text-ink-muted">{error}</p>
+        <div className="flex flex-col items-center gap-2">
+          <button type="button" className={BTN_PRIMARY} onClick={() => void openFolder(backupFailedPath)}>
+            <RefreshCw size={14} />重试备份
+          </button>
+          <button type="button" className={BTN_QUIET} onClick={() => void skipLegacyBackup()}>
+            本次跳过备份并打开
+          </button>
+          <button type="button" className={BTN_QUIET} onClick={() => void openFolder()}>
+            选择其它文件夹
+          </button>
         </div>
       </div>
     )

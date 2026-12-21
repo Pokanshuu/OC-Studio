@@ -1,4 +1,4 @@
-import Dexie, { type EntityTable } from 'dexie'
+import Dexie, { type DexieOptions, type EntityTable } from 'dexie'
 
 import type {
   Character,
@@ -23,8 +23,8 @@ export class OCStudioDB extends Dexie {
   periods!: EntityTable<Period, 'id'>
   meta!: EntityTable<ProjectMeta, 'id'>
 
-  constructor() {
-    super('OCStudioDB')
+  constructor(options?: DexieOptions) {
+    super('OCStudioDB', options)
 
     this.version(3).stores({
       characters: '++id, name, race, element, occupation, nationalityLegacy, countryId, deleted, _syncStatus',
@@ -59,4 +59,22 @@ export class OCStudioDB extends Dexie {
   }
 }
 
-export const db = new OCStudioDB()
+// 只有首次开库的显式跳过操作可以切换实例。各业务模块通过 ES live binding 读取当前库。
+const persistentDb = new OCStudioDB()
+export let db = persistentDb
+
+export function usingTemporaryDb(): boolean {
+  return db !== persistentDb
+}
+
+/** 独立的内存后端，不修改全局 indexedDB，也不删除或清空原库。装载失败时撤回。 */
+export async function beginTemporaryDb(): Promise<() => void> {
+  const { IDBFactory, IDBKeyRange } = await import('fake-indexeddb')
+  if (usingTemporaryDb()) throw new Error('已在使用临时数据库')
+  const temporary = new OCStudioDB({ indexedDB: new IDBFactory(), IDBKeyRange })
+  db = temporary
+  return () => {
+    temporary.close()
+    db = persistentDb
+  }
+}

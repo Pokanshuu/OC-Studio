@@ -38,6 +38,8 @@ function stamp(date: Date): string {
  * 写盘失败直接抛错 —— 调用方应当中止开库，宁可打不开也不能白清。
  */
 export async function backupLegacyData(root: string): Promise<string | null> {
+  // 欢迎页的自动打开可能已失败；显式 open 让每次重试都真正重新连接。
+  await db.open()
   if (!(await hasLegacyData())) return null
 
   const payload = await exportFullBackup()

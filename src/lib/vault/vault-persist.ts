@@ -130,7 +130,7 @@ function emptyFlushReport(): VaultFlushReport {
   }
 }
 
-let installed = false
+const installed = new WeakSet<typeof db>()
 let pending = new Map<string, PendingWrite>()
 let flushing = false
 /** 本轮 flush 的开始时间（看门狗用） */
@@ -415,8 +415,8 @@ function isVaultLoadTransaction(transaction: unknown): boolean {
 
 /** Install the dbcore mutation entry point once, before any writes. */
 export function installVaultPersist(): void {
-  if (installed) return
-  installed = true
+  if (installed.has(db)) return
+  installed.add(db)
   db.use({
     stack: 'dbcore',
     name: 'oc-vault-persist',

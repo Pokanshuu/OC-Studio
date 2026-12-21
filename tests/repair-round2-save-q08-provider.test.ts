@@ -19,6 +19,8 @@ const h = vi.hoisted(() => ({
   status: { pending: 0, flushing: false },
   loadVault: vi.fn(),
   probe: vi.fn(),
+  backup: vi.fn(async () => null),
+  remember: vi.fn(),
 }))
 
 vi.mock('@/lib/vault/vault-persist', () => ({
@@ -44,18 +46,19 @@ vi.mock('@/lib/vault/vault-load', () => ({ loadVault: h.loadVault }))
 vi.mock('@/lib/vault/vault-registry', () => ({
   lastVaultPath: () => null,
   listRecentVaults: () => [],
-  rememberVault: vi.fn(),
+  rememberVault: h.remember,
   vaultNameFromPath: (path: string) => path,
 }))
 
 vi.mock('@/lib/vault/export-dir', () => ({ exportLegacyToFolder: vi.fn() }))
-vi.mock('@/lib/vault/legacy-backup', () => ({ backupLegacyData: vi.fn(async () => null) }))
+vi.mock('@/lib/vault/legacy-backup', () => ({ backupLegacyData: h.backup }))
 vi.mock('@/lib/image-service', () => ({ setVaultImageContext: vi.fn() }))
 vi.mock('@/lib/data-events', () => ({ notifyDataUpdated: vi.fn() }))
 vi.mock('@tauri-apps/plugin-dialog', () => ({ open: vi.fn() }))
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() } }))
 
 import { createVaultSession } from '@/lib/vault/vault-session'
+import { db, usingTemporaryDb } from '@/lib/db'
 import { VaultProvider, useVault } from '@/lib/vault/vault-provider'
 import { registerPendingSave } from '@/lib/pending-saves'
 
@@ -246,5 +249,42 @@ describe('Q08 provider：普通刷新与采用磁盘版本', () => {
     expect(h.drain).not.toHaveBeenCalledWith(
       expect.objectContaining({ overwriteConflicts: true }),
     )
+  })
+})
+
+describe('首次开库备份失败', () => {
+  test('仅备份错误允许跳过，重试成功后恢复正常绑定', async () => {
+    const api = await mountProvider()
+    h.probe.mockRejectedValueOnce(new Error('无权访问'))
+    await act(async () => { await api().openFolder('/mem-vault') })
+    expect(api().backupFailedPath).toBeNull()
+    await act(async () => { await api().skipLegacyBackup() })
+    expect(h.loadVault).not.toHaveBeenCalled()
+    h.backup.mockRejectedValueOnce(new Error('indexedDB.open'))
+    await act(async () => { await api().openFolder('/mem-vault') })
+    expect(api().backupFailedPath).toBe('/mem-vault')
+    expect(h.loadVault).not.toHaveBeenCalled()
+    await act(async () => { await api().openFolder('/mem-vault') })
+    expect(api().backupFailedPath).toBeNull()
+    expect(api().status).toBe('ready')
+    expect(h.remember).toHaveBeenCalledWith('/mem-vault')
+  })
+
+  test('跳过后装载失败还原原库，成功则只使用内存库，不记录自动打开路径', async () => {
+    const api = await mountProvider()
+    const original = db
+    h.remember.mockClear()
+    h.backup.mockClear().mockRejectedValueOnce(new Error('indexedDB.open')).mockRejectedValueOnce(new Error('indexedDB.open'))
+    await act(async () => { await api().openFolder('/mem-vault') })
+    h.loadVault.mockRejectedValueOnce(new Error('扫描失败'))
+    await act(async () => { await api().skipLegacyBackup() })
+    expect(db).toBe(original)
+    expect(api().error).toBe('扫描失败')
+    await act(async () => { await api().createFolder('/mem-vault') })
+    await act(async () => { await api().skipLegacyBackup() })
+    expect(api().status).toBe('ready')
+    expect(usingTemporaryDb()).toBe(true)
+    expect(h.backup).toHaveBeenCalledTimes(2)
+    expect(h.remember).not.toHaveBeenCalled()
   })
 })
