@@ -111,6 +111,19 @@ function stopMenuClick(event: React.MouseEvent): void {
   event.stopPropagation()
 }
 
+/** Base UI treats a triggerless virtual-anchor menu as hover-open and closes it on mouseleave. */
+function useKeepMenuOpenOnMouseLeave() {
+  const cleanupRef = useRef<(() => void) | null>(null)
+  return useCallback((element: HTMLDivElement | null) => {
+    cleanupRef.current?.()
+    cleanupRef.current = null
+    if (!element) return
+    const keepOpen = (event: MouseEvent) => event.stopPropagation()
+    element.addEventListener('mouseleave', keepOpen, true)
+    cleanupRef.current = () => element.removeEventListener('mouseleave', keepOpen, true)
+  }, [])
+}
+
 /** 子菜单：→ 展开、← 返回、Esc 只关这一层（Base UI 的原生行为） */
 function SubmenuRow({
   item,
@@ -121,11 +134,13 @@ function SubmenuRow({
   container: HTMLElement | undefined
   itemClassName?: string
 }) {
+  const keepOpenOnMouseLeave = useKeepMenuOpenOnMouseLeave()
   return (
     <Menu.SubmenuRoot>
       <Menu.SubmenuTrigger
         disabled={item.disabled}
         label={item.label}
+        closeDelay={160}
         className={rowClass(item, itemClassName)}
       >
         <RowContent item={item} />
@@ -135,12 +150,12 @@ function SubmenuRow({
           side="right"
           align="start"
           alignOffset={-4}
-          sideOffset={2}
+          sideOffset={0}
           positionMethod="fixed"
           collisionPadding={8}
           className={POSITIONER}
         >
-          <Menu.Popup className={cn(POPUP, 'min-w-32')} onClick={stopMenuClick}>
+          <Menu.Popup ref={keepOpenOnMouseLeave} className={cn(POPUP, 'min-w-32')} onClick={stopMenuClick}>
             <MenuRows items={item.submenu ?? []} container={container} itemClassName={itemClassName} />
           </Menu.Popup>
         </Menu.Positioner>
@@ -196,6 +211,7 @@ export function PointMenu({
   itemClassName,
 }: PointMenuProps) {
   const [closing, setClosing] = useState(false)
+  const keepOpenOnMouseLeave = useKeepMenuOpenOnMouseLeave()
   const fadeTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const previousFocusRef = useRef<HTMLElement | null>(null)
 
@@ -281,6 +297,7 @@ export function PointMenu({
             // 焦点自己管（见 requestClose）：库的默认行为会把焦点还给「触发器」，
             // 虚拟锚点没有触发器，且选中项后可能抢走进弹窗的焦点。
             finalFocus={false}
+            ref={keepOpenOnMouseLeave}
             onClick={stopMenuClick}
             className={cn(POPUP, 'min-w-32')}
             style={{ minWidth, ...(width ? { width } : {}) }}

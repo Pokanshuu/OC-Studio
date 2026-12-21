@@ -95,6 +95,26 @@ describe('PointMenu', () => {
     expect(menu()?.querySelector('[role="separator"]')).not.toBeNull()
   })
 
+  it('鼠标移出菜单范围时保持打开', () => {
+    vi.useFakeTimers()
+    try {
+      render()
+      const popup = menu()!
+      act(() => {
+        popup.dispatchEvent(new MouseEvent('mouseenter', { bubbles: false }))
+        popup.dispatchEvent(new MouseEvent('mouseleave', {
+          bubbles: false,
+          relatedTarget: document.body,
+        }))
+        vi.advanceTimersByTime(200)
+      })
+      expect(menu()).not.toBeNull()
+      expect(onClose).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('↑↓ 在菜单项之间循环，Home / End 到首尾', () => {
     render()
     const first = menuItems()[0]
