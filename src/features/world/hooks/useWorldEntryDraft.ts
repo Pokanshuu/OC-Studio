@@ -23,6 +23,8 @@ interface PendingSave {
   doc: object
 }
 
+export type SavedEntryDraft = PendingSave & { updatedAt: number }
+
 /**
  * 老库的 `content` 可能是纯文本 / Markdown 字符串（novel 早期版本就这么存）。
  * Tiptap 的 `setContent(string)` 会把它当 **HTML** —— 于是 `**` / `[[ ]]` 原样
@@ -62,7 +64,7 @@ export function useWorldEntryDraft({
 }: {
   selectedId: number | null
   currentEntry: WorldEntry | undefined
-  refresh: () => void
+  refresh: (saved: SavedEntryDraft) => void
   title: string
   setTitle: (value: string) => void
 }) {
@@ -209,7 +211,7 @@ export function useWorldEntryDraft({
       }
     }
     setSaving(false)
-    refresh()
+    refresh({ ...pending, doc: synced, updatedAt: receipt?.updatedAt ?? Date.now() })
   }, [refresh, rememberOwnSave])
 
   /**
@@ -268,7 +270,7 @@ export function useWorldEntryDraft({
       await flushSave()
       const editor = editorRef.current
       const stillDifferent =
-        editor !== null &&
+        selectedIdRef.current !== null && editor !== null &&
         (snapshotKey(editor.getJSON()) !== savedDocRef.current || titleRef.current !== savedTitleRef.current)
       if (pendingSaveRef.current === null && !stillDifferent) return
     }
@@ -310,8 +312,7 @@ export function useWorldEntryDraft({
     scheduleSave(titleRef.current, json)
   }, [scheduleSave])
 
-  const handleTitleChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    const newTitle = e.target.value
+  const changeTitle = useCallback((newTitle: string) => {
     setTitle(newTitle)
     titleRef.current = newTitle
     if (!saveEnabledRef.current) {
@@ -326,6 +327,10 @@ export function useWorldEntryDraft({
       setDirty(true)
     }
   }, [scheduleSave, setTitle])
+
+  const handleTitleChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    changeTitle(e.target.value)
+  }, [changeTitle])
 
   const handleEditorReady = useCallback((editor: Editor) => {
     editorRef.current = editor
@@ -423,5 +428,5 @@ export function useWorldEntryDraft({
     dirty ? '词条标题 / 正文尚未写入笔记库' : undefined,
   )
 
-  return { handleContentChange, handleTitleChange, handleEditorReady, flushSave, selectedIdRef }
+  return { handleContentChange, handleTitleChange, handleEditorReady, changeTitle, flushSave, flushForExit, selectedIdRef }
 }

@@ -9,7 +9,7 @@ import { useDelayedFlag } from '@/lib/use-delayed-flag'
  * 书与书之间由 `NovelSection` 切换（首页 = 书架）。
  *
  * 版式与世界观编辑器同一套壳（`EntityEditorShell`）：48px 顶栏、可拖宽的列表面板、
- * 移动端抽屉。写作面对齐 `WorldLayout` 的管线 —— 正文在 `content` 里，
+ * 移动端抽屉。写作面对齐 `WorldLayout` 的管线 —— 正文在 `document` 里，
  * 由 `useWorldEntryDraft` 防抖落库（不是 `DocumentEditor` 的 `document` 字段）。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -77,7 +77,7 @@ import { useWordCount } from '@/components/layout/WordCountContext'
 import { notifyDataUpdated } from '@/lib/data-events'
 import type { WorldEntry } from '@/types'
 import { WorldEntryBody } from '@/features/world/components/WorldEntryBody'
-import { useWorldEntryDraft } from '@/features/world/hooks/useWorldEntryDraft'
+import { useChapterDraft } from './useChapterDraft'
 import { reorderEntries } from '@/features/world/services'
 import { flattenNovel, countNovelWords } from './export'
 import {
@@ -109,7 +109,6 @@ export function NovelTree({
 }) {
   const [entries, setEntries] = useState<WorldEntry[]>([])
   const [selectedId, setSelectedId] = useState<number | null>(null)
-  const [chapterTitle, setChapterTitle] = useState(title)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [bodyEditor, setBodyEditor] = useState<Editor | null>(null)
@@ -150,7 +149,14 @@ export function NovelTree({
         return false
       }
       const mine = rows.filter(inBook)
-      setEntries(mine)
+      // 大纲 / 作品信息的查询可能早于章节保存发出、晚于保存返回。
+      setEntries((previous) => {
+        const local = new Map(previous.map((row) => [row.id, row]))
+        return mine.map((row) => {
+          const latest = local.get(row.id)
+          return latest && latest.updatedAt > row.updatedAt ? latest : row
+        })
+      })
       setError(null)
       setSelectedId((current) => {
         if (current !== null && mine.some((row) => row.id === current)) return current
@@ -170,10 +176,6 @@ export function NovelTree({
   const root = entries.find((entry) => entry.id === novelId) ?? null
   const chapters = entries.filter((entry) => entry.id !== novelId)
   const selected = entries.find((entry) => entry.id === selectedId) ?? null
-
-  useEffect(() => {
-    if (selected) setChapterTitle(selected.title)
-  }, [selected])
 
   const tree = useMemo(() => {
     const nodes = buildEntryTree(entries)
@@ -203,14 +205,10 @@ export function NovelTree({
 
   useEffect(() => () => setWordCount(0), [setWordCount])
 
-  const { handleContentChange, handleTitleChange, handleEditorReady, flushSave, selectedIdRef } =
-    useWorldEntryDraft({
-      selectedId,
-      currentEntry: selected ?? undefined,
-      refresh: () => void reload(),
-      title: chapterTitle,
-      setTitle: setChapterTitle,
-    })
+  const {
+    chapterTitle, handleContentChange, handleTitleChange, handleEditorReady,
+    changeTitle, flushSave, flushForExit, selectedIdRef,
+  } = useChapterDraft(selected, setEntries)
 
   const handleBodyReady = (editor: Editor) => {
     setBodyEditor(editor)
@@ -220,23 +218,23 @@ export function NovelTree({
   const handleSelect = useCallback(
     async (id: number) => {
       if (selectedIdRef.current === id) return
-      await flushSave()
+      await flushForExit()
       setSelectedId(id)
       setShowMobileTree(false)
       if (scrollRef.current) scrollRef.current.scrollTop = 0
     },
-    [flushSave, selectedIdRef],
+    [flushForExit, selectedIdRef],
   )
 
   const handleBack = async () => {
-    await flushSave()
+    await flushForExit()
     onBack()
   }
 
   /** 建一章（`parentId` 非空 = 在当前选中章下面建子章） */
   const createChapterUnder = async (parentId: number | null) => {
     try {
-      await flushSave()
+      await flushForExit()
       const id = await createNovelChapter(parentId ?? novelId)
       await reload()
       setSelectedId(id)
@@ -263,7 +261,7 @@ export function NovelTree({
     const updates = computeReorder(entries, draggedId, overParent, overId)
     if (updates.length === 0) return
     try {
-      await flushSave()
+      await flushForExit()
       await reorderEntries(updates)
       await reload()
       notifyDataUpdated()
@@ -286,7 +284,7 @@ export function NovelTree({
   }, [entries, handleSelect, initialEntryId, initialEntryNonce])
 
   const handleDeleteChapter = async (id: number) => {
-    await flushSave()
+    await flushForExit()
     await deleteNovelSubtree(id)
     await reload()
     notifyDataUpdated()
@@ -295,6 +293,13 @@ export function NovelTree({
   const handleRenameChapter = async (id: number, next: string) => {
     if (!next.trim()) return
     try {
+      // 当前章的目录改名与标题框共用串行队列，避免正文自动保存写回旧名。
+      if (id === selectedIdRef.current) {
+        changeTitle(next.trim())
+        setEditingId(null)
+        await flushForExit()
+        return
+      }
       await renameNovelEntry(id, next.trim())
       setEditingId(null)
       await reload()
@@ -344,8 +349,6 @@ export function NovelTree({
       })
     }
   }
-
-  const bookTitle = root?.title ?? title
 
   const panel = (
     <NovelTreePanel
@@ -443,6 +446,7 @@ export function NovelTree({
             <div className="mx-auto w-full max-w-3xl px-4 py-3 md:px-8 md:py-6">
               <div className="flex items-end gap-2">
                 <input
+                  key={`title-${selected.id}`}
                   value={chapterTitle}
                   onChange={handleTitleChange}
                   onBlur={() => void flushSave()}

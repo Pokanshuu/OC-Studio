@@ -33,6 +33,7 @@ vi.mock('@/lib/data-events', () => ({
   notifyDataUpdated: mocks.notifyDataUpdated,
 }))
 
+import { useChapterDraft } from '@/features/novel/useChapterDraft'
 import { useWorldEntryDraft } from '@/features/world/hooks/useWorldEntryDraft'
 import { flushPendingSaves, PendingSaveError } from '@/lib/pending-saves'
 
@@ -266,5 +267,74 @@ describe('useWorldEntryDraft', () => {
     expect(mocks.saveEntryContent).toHaveBeenCalledTimes(2)
     expect(mocks.saveEntryContent.mock.calls[0]?.[2]).toEqual(docA())
     expect(mocks.saveEntryContent.mock.calls[1]?.[2]).toEqual(docB())
+  })
+})
+
+describe('小说章节标题', () => {
+  async function mountBook() {
+    let draft!: ReturnType<typeof useChapterDraft>
+    let select!: (id: number) => void
+    let reload!: () => void
+    function Probe() {
+      const [rows, setRows] = React.useState<WorldEntry[]>([
+        { ...entryFixture(), title: '第一章', document: docA() },
+        { ...entryFixture(), id: 2, title: '第二章', document: docB() },
+      ])
+      const [index, setIndex] = React.useState(0)
+      select = (id) => setIndex(id - 1)
+      reload = () => setRows((previous) => structuredClone(previous))
+      draft = useChapterDraft(rows[index] ?? null, setRows)
+      return null
+    }
+    container = document.createElement('div')
+    document.body.append(container)
+    root = createRoot(container)
+    await act(async () => { root?.render(React.createElement(Probe)) })
+    await act(async () => { draft.handleEditorReady(fakeEditor(docA)) })
+    return { draft: () => draft, select, reload }
+  }
+
+  test('删除最后一章后，离场检查不再拿旧编辑器与空标题比较', async () => {
+    const book = await mountBook()
+    await act(async () => { book.select(0) })
+    await act(async () => { await book.draft().flushForExit() })
+    expect(mocks.saveEntryContent).not.toHaveBeenCalled()
+  })
+
+  test('大纲刷新和较早的保存回执都不能覆盖完整章名；切章前写完最后一版', async () => {
+    const book = await mountBook()
+    let release!: () => void
+    mocks.saveEntryContent.mockImplementationOnce(() => new Promise<void>((resolve) => { release = resolve }))
+    let leaving!: Promise<void>
+    await act(async () => {
+      book.draft().changeTitle('雨')
+      leaving = book.draft().flushForExit()
+    })
+    await act(async () => { book.draft().changeTitle('雨夜来客') })
+    await act(async () => { book.reload() })
+    expect(book.draft().chapterTitle).toBe('雨夜来客')
+    await act(async () => { release(); await leaving })
+    expect(mocks.saveEntryContent.mock.calls).toEqual([[1, '雨', docA()], [1, '雨夜来客', docA()]])
+    expect(book.draft().chapterTitle).toBe('雨夜来客')
+  })
+
+  test('标题框失焦后立即切章、目录改名再切回，两章各自保留名字和正文', async () => {
+    const book = await mountBook()
+    await act(async () => {
+      book.draft().handleTitleChange({ target: { value: '初遇' } } as React.ChangeEvent<HTMLInputElement>)
+      await Promise.all([book.draft().flushSave(), book.draft().flushForExit()])
+      book.select(2)
+    })
+    expect(book.draft().chapterTitle).toBe('第二章')
+    await act(async () => { book.draft().handleEditorReady(fakeEditor(docB)) })
+    await act(async () => {
+      book.draft().changeTitle('重逢')
+      await book.draft().flushForExit()
+      book.select(1)
+    })
+    expect(book.draft().chapterTitle).toBe('初遇')
+    await act(async () => { book.draft().handleEditorReady(fakeEditor(docA)) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(1500) })
+    expect(mocks.saveEntryContent.mock.calls).toEqual([[1, '初遇', docA()], [2, '重逢', docB()]])
   })
 })
