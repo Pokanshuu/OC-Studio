@@ -10,6 +10,7 @@
  * 当前项打勾。标题「分组方式」。
  */
 import { useState } from 'react'
+import { MenuRoot } from '@/components/shared/menu/MenuRoot'
 import { Menu } from '@base-ui/react/menu'
 import { Check, ListFilter } from 'lucide-react'
 import { MENU, MENU_GROUP_LABEL, MENU_ITEM_BASE, ROUND_CONTROL } from '@/lib/ui-tokens'
@@ -53,7 +54,7 @@ export function GroupModeMenu<T extends string>({
       : document.getElementById('overlay-root') ?? document.body
 
   return (
-    <Menu.Root open={open} onOpenChange={setOpen} modal={false} loopFocus>
+    <MenuRoot open={open} onOpenChange={setOpen} modal={false} loopFocus>
       <Menu.Trigger aria-label={ariaLabel} className={triggerClass}>
         <ListFilter size={13} strokeWidth={2} className="shrink-0" />
         <span>{label}</span>
@@ -104,6 +105,6 @@ export function GroupModeMenu<T extends string>({
           </Menu.Popup>
         </Menu.Positioner>
       </Menu.Portal>
-    </Menu.Root>
+    </MenuRoot>
   )
 }

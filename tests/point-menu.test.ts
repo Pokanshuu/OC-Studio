@@ -95,21 +95,122 @@ describe('PointMenu', () => {
     expect(menu()?.querySelector('[role="separator"]')).not.toBeNull()
   })
 
-  it('鼠标移出菜单范围时保持打开', () => {
+  // mouseleave 不冒泡：浏览器在离开内容和外层定位容器时分别派发。
+  function leaveMenu(popup: HTMLElement) {
+    const positioner = popup.parentElement!
+    act(() => {
+      for (const node of [positioner, popup]) {
+        node.dispatchEvent(new MouseEvent('mouseenter', { relatedTarget: document.body }))
+      }
+      for (const node of [popup, positioner]) {
+        node.dispatchEvent(new MouseEvent('mouseleave', { relatedTarget: document.body }))
+      }
+    })
+    act(() => { vi.advanceTimersByTime(500) })
+  }
+
+  it('移出整个菜单再回来，仍可点击删除', () => {
     vi.useFakeTimers()
     try {
       render()
-      const popup = menu()!
-      act(() => {
-        popup.dispatchEvent(new MouseEvent('mouseenter', { bubbles: false }))
-        popup.dispatchEvent(new MouseEvent('mouseleave', {
-          bubbles: false,
-          relatedTarget: document.body,
-        }))
-        vi.advanceTimersByTime(200)
-      })
-      expect(menu()).not.toBeNull()
+      leaveMenu(menu()!)
       expect(onClose).not.toHaveBeenCalled()
+      click(menuItems()[2])
+      expect(onSelect).toHaveBeenCalledWith('删除')
+      act(() => { vi.advanceTimersByTime(150) })
+      expect(onClose).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('移出后点外部仍关闭', () => {
+    vi.useFakeTimers()
+    try {
+      render()
+      leaveMenu(menu()!)
+      expect(onClose).not.toHaveBeenCalled()
+      act(() => {
+        document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'mouse' }))
+        document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+      })
+      act(() => { vi.advanceTimersByTime(150) })
+      expect(onClose).toHaveBeenCalledTimes(1)
+      expect(onSelect).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  async function hoverSubmenu(delay: number) {
+    const parent = menu()!
+    const trigger = menuItems(parent)[1]
+    act(() => {
+      parent.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }))
+      trigger.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }))
+      trigger.dispatchEvent(new MouseEvent('mouseenter'))
+      trigger.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }))
+    })
+    await act(async () => { vi.advanceTimersByTime(delay) })
+    return { parent, trigger }
+  }
+
+  it('鼠标从入口跨过菜单间隙进入子菜单，仍能选中目标', async () => {
+    vi.useFakeTimers()
+    try {
+      render()
+      const { parent, trigger } = await hoverSubmenu(200)
+      const sub = menus()[1]
+      const target = menuItems(sub)[0]
+      // 指针经过边框时，列表导航先将焦点从入口退回父菜单容器。
+      expect(document.activeElement).toBe(trigger)
+      await act(async () => { parent.focus() })
+      expect(menus()).toHaveLength(2)
+      const gap = document.body
+      act(() => {
+        for (const node of [trigger, parent, parent.parentElement!]) {
+          node.dispatchEvent(new MouseEvent('mouseleave', { relatedTarget: gap, clientX: 169, clientY: 60 }))
+        }
+        gap.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 170, clientY: 60 }))
+      })
+      await act(async () => { vi.advanceTimersByTime(250) })
+      expect(menus()).toHaveLength(2)
+      act(() => {
+        for (const node of [sub.parentElement!, sub, target]) {
+          node.dispatchEvent(new MouseEvent('mouseenter', { relatedTarget: gap }))
+        }
+        target.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 190, clientY: 60 }))
+      })
+      await act(async () => { vi.advanceTimersByTime(500) })
+      expect(onClose).not.toHaveBeenCalled()
+      expect(target.isConnected).toBe(true)
+      click(target)
+      expect(onSelect).toHaveBeenCalledWith('夹 A')
+      act(() => { vi.advanceTimersByTime(150) })
+      expect(onClose).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it.each([20, 200])('经过二级入口 %dms 再移到删除，父菜单保留且删除可用', async (delay) => {
+    vi.useFakeTimers()
+    try {
+      render()
+      await act(async () => {})
+      const { parent, trigger } = await hoverSubmenu(delay)
+      expect(menus()).toHaveLength(delay < 100 ? 1 : 2)
+      const remove = menuItems(parent)[2]
+      act(() => {
+        trigger.dispatchEvent(new MouseEvent('mouseleave', { relatedTarget: remove }))
+        remove.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, relatedTarget: trigger }))
+        remove.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }))
+      })
+      await act(async () => { vi.advanceTimersByTime(500) })
+      expect(onClose).not.toHaveBeenCalled()
+      expect(menus()).toHaveLength(1)
+      click(remove)
+      expect(onSelect).toHaveBeenCalledWith('删除')
     } finally {
       vi.useRealTimers()
     }

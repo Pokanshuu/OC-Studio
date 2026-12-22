@@ -8,6 +8,7 @@
  * 触发按钮、贴边翻转、点外部**按下即关**。
  */
 import { useState } from 'react'
+import { MenuRoot } from '@/components/shared/menu/MenuRoot'
 import { Menu } from '@base-ui/react/menu'
 import { ChevronDown } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -60,7 +61,7 @@ export function FilterSelect<T extends string | number>({
       : document.getElementById('overlay-root') ?? document.body
 
   return (
-    <Menu.Root open={open} onOpenChange={setOpen} modal={false} loopFocus>
+    <MenuRoot open={open} onOpenChange={setOpen} modal={false} loopFocus>
       <Menu.Trigger className={triggerClassName}>
         <span className={labelClassName}>{selectedLabel}</span>
         <ChevronDown size={chevronSize} strokeWidth={2} />
@@ -103,6 +104,6 @@ export function FilterSelect<T extends string | number>({
           </Menu.Popup>
         </Menu.Positioner>
       </Menu.Portal>
-    </Menu.Root>
+    </MenuRoot>
   )
 }

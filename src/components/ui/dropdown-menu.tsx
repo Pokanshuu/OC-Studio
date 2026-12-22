@@ -1,6 +1,7 @@
 "use client"
 
 import * as React from "react"
+import { MenuRoot, SubmenuRoot } from '@/components/shared/menu/MenuRoot'
 import { Menu } from "@base-ui/react/menu"
 
 import { cn } from "@/lib/utils"
@@ -11,7 +12,7 @@ const PANEL = `z-[99999] min-w-[160px] pointer-events-none ${MENU}`
 const ITEM = `${MENU_ITEM} outline-none pointer-events-auto data-highlighted:bg-[var(--oc-hover)]`
 
 function DropdownMenu(props: Menu.Root.Props) {
-  return <Menu.Root {...props} />
+  return <MenuRoot {...props} />
 }
 
 function DropdownMenuTrigger({
@@ -130,7 +131,7 @@ function DropdownMenuSub({
   children,
   ...props
 }: Menu.SubmenuRoot.Props) {
-  return <Menu.SubmenuRoot {...props}>{children}</Menu.SubmenuRoot>
+  return <SubmenuRoot {...props}>{children}</SubmenuRoot>
 }
 
 function DropdownMenuSubTrigger({
